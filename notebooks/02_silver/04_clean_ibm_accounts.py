@@ -1,4 +1,8 @@
 # Databricks notebook source
+# /// script
+# [tool.databricks.environment]
+# environment_version = "6"
+# ///
 # MAGIC %md
 # MAGIC # Silver: IBM accounts
 
@@ -31,15 +35,40 @@ transactions = spark.table(CONFIG.table(CONFIG.silver_schema, "ibm_transactions"
 
 # COMMAND ----------
 
-# account_id uses the same format as from_account_id and to_account_id in transactions
+# The accounts file writes bank ids without leading zeros (210 instead of 0210), and some banks
+# in the transactions only differ by their zeros (010 and 0010), so the transaction format is
+# looked up by matching on the bank id without zeros plus the account number
+tx_account_formats = (
+    transactions.select(F.col("from_bank").alias("bank_id"), F.col("from_account").alias("account_number"),
+                        F.col("from_account_id").alias("account_id"))
+    .union(transactions.select(F.col("to_bank").alias("bank_id"), F.col("to_account").alias("account_number"),
+                               F.col("to_account_id").alias("account_id")))
+    .distinct()
+    .withColumn("bank_key", F.regexp_replace("bank_id", "^0+", ""))
+)
+
 other_cols = [c for c in bronze.columns if c not in ("bank_id", "account_number") and not c.startswith("_")]
 
-silver = bronze.select(
-    F.concat_ws("_", F.trim("bank_id"), F.trim("account_number")).alias("account_id"),
-    F.trim("bank_id").alias("bank_id"),
-    F.trim("account_number").alias("account_number"),
-    *[F.trim(c).alias(c) for c in other_cols],
+silver = (
+    bronze.select(
+        F.trim("bank_id").alias("file_bank_id"),
+        F.trim("account_number").alias("account_number"),
+        *[F.trim(c).alias(c) for c in other_cols],
+    )
+    .withColumn("bank_key", F.regexp_replace("file_bank_id", "^0+", ""))
+    .join(tx_account_formats, ["bank_key", "account_number"], "left")
+    .select(
+        # Accounts with no transactions keep the bank id from the accounts file
+        F.coalesce("account_id", F.concat_ws("_", "file_bank_id", "account_number")).alias("account_id"),
+        F.coalesce("bank_id", "file_bank_id").alias("bank_id"),
+        "account_number",
+        "file_bank_id",
+        F.col("account_id").isNotNull().alias("in_transactions"),
+        *other_cols,
+    )
 )
+
+print(f"accounts file rows with no transactions: {silver.where(~F.col('in_transactions')).count():,}")
 
 # COMMAND ----------
 

@@ -1,4 +1,8 @@
 # Databricks notebook source
+# /// script
+# [tool.databricks.environment]
+# environment_version = "6"
+# ///
 # MAGIC %md
 # MAGIC # Silver: IBM laundering attempts
 # MAGIC These tables come from the labels, so they are only used for evaluation, not as model inputs.
@@ -79,13 +83,18 @@ if bad_matches > 0:
 
 # COMMAND ----------
 
+# regexp_extract returns "" when there is no match, so turn that into null before casting
+def _extract_int(col, pattern):
+    value = F.regexp_extract(col, pattern, 1)
+    return F.when(value != "", value).cast("int")
+
 links = (
     joined
     .select("transaction_id", "attempt_id", "pattern_type", "pattern_detail", "row_in_attempt")
     .join(transactions.select("transaction_id", "timestamp", "from_account_id", "to_account_id"),
           "transaction_id")
-    .withColumn("pattern_max_degree", F.regexp_extract("pattern_detail", r"Max (\d+)-degree", 1).cast("int"))
-    .withColumn("pattern_max_hops", F.regexp_extract("pattern_detail", r"Max (\d+) hops", 1).cast("int"))
+    .withColumn("pattern_max_degree", _extract_int("pattern_detail", r"Max (\d+)-degree"))
+    .withColumn("pattern_max_hops", _extract_int("pattern_detail", r"Max (\d+) hops"))
     .withColumn("split", split_col(F.col("timestamp")))
     .withColumn("is_tail", is_tail_col(F.col("timestamp")))
 )
