@@ -42,6 +42,7 @@ print(CONFIG.ibm_dir)
 expected = {
     "IBM transactions": CONFIG.ibm_trans_path,
     "IBM patterns": CONFIG.ibm_patterns_path,
+    "IBM accounts": CONFIG.ibm_accounts_path,
 }
 
 for label, path in expected.items():
