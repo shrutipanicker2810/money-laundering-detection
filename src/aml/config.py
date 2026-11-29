@@ -47,5 +47,23 @@ class ProjectConfig:
     def ibm_patterns_path(self) -> str:
         return f"{self.ibm_dir}/{self.ibm_variant}_Patterns.txt"
 
+    @property
+    def ibm_accounts_path(self) -> str:
+        return f"{self.ibm_dir}/{self.ibm_variant}_accounts.csv"
+
+
+@dataclass(frozen=True)
+class SplitConfig:
+    # 60/20/20 split of the transactions sorted by timestamp (HI-Small only)
+    train_end: str = "2022-09-06 13:36:00"
+    val_end: str = "2022-09-08 16:12:00"
+
+    # Normal activity stops after 2022-09-10; later rows are mostly laundering
+    main_period_end: str = "2022-09-11 00:00:00"
+
+    # First full day in the test split, for daily alert budgets
+    test_full_days_start: str = "2022-09-09 00:00:00"
+
 
 CONFIG = ProjectConfig()
+SPLIT = SplitConfig()

@@ -71,6 +71,50 @@ silver = with_id.select(
 
 # COMMAND ----------
 
+# Currency conversion legs: a cross-currency self-transfer and a payment out of the same
+# account in the same minute, for the converted amount and currency
+match_keys = ["from_account_id", "timestamp", "amount", "currency"]
+
+conversions = (
+    silver
+    .where(F.col("is_self_transfer") & F.col("is_cross_currency"))
+    .select("from_account_id", "timestamp",
+            F.col("amount_received").alias("amount"), F.col("receiving_currency").alias("currency"))
+    .distinct()
+)
+payments = (
+    silver
+    .where(~F.col("is_self_transfer"))
+    .select("from_account_id", "timestamp",
+            F.col("amount_paid").alias("amount"), F.col("payment_currency").alias("currency"))
+    .distinct()
+)
+
+conversion_legs = (
+    conversions.join(payments, match_keys, "left_semi")
+    .withColumnRenamed("amount", "amount_received")
+    .withColumnRenamed("currency", "receiving_currency")
+    .withColumn("is_conversion_leg", F.lit(True))
+)
+converted_payments = (
+    payments.join(conversions, match_keys, "left_semi")
+    .withColumnRenamed("amount", "amount_paid")
+    .withColumnRenamed("currency", "payment_currency")
+    .withColumn("has_conversion_leg", F.lit(True))
+)
+
+silver = (
+    silver
+    .join(conversion_legs, ["from_account_id", "timestamp", "amount_received", "receiving_currency"], "left")
+    .join(converted_payments, ["from_account_id", "timestamp", "amount_paid", "payment_currency"], "left")
+    .withColumn("is_conversion_leg",
+                F.coalesce("is_conversion_leg", F.lit(False)) & F.col("is_self_transfer") & F.col("is_cross_currency"))
+    .withColumn("has_conversion_leg",
+                F.coalesce("has_conversion_leg", F.lit(False)) & ~F.col("is_self_transfer"))
+)
+
+# COMMAND ----------
+
 # Data quality checks
 checks = silver.agg(
     F.count("*").alias("rows"),
@@ -81,6 +125,8 @@ checks = silver.agg(
     F.sum((~F.col("is_laundering").isin(0, 1) | F.col("is_laundering").isNull()).cast("int")).alias("bad_label"),
     F.sum((F.col("from_account").isNull() | F.col("to_account").isNull()).cast("int")).alias("missing_account"),
     F.sum((F.col("dup_rank") > 1).cast("int")).alias("exact_duplicates"),
+    F.sum(F.col("is_conversion_leg").cast("int")).alias("conversion_legs"),
+    F.sum(F.col("has_conversion_leg").cast("int")).alias("payments_with_conversion_leg"),
 ).first().asDict()
 
 for name, value in checks.items():
