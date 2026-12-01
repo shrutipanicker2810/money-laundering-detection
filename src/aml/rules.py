@@ -8,7 +8,7 @@ import json
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from pyspark.sql import DataFrame, functions as F
+from pyspark.sql import DataFrame, Window, functions as F
 
 from aml.config import SPLIT
 from aml.splits import split_col
@@ -128,11 +128,87 @@ def r2_fan_in_new_senders(edges: DataFrame, run_id: str, rule_id: str, percentil
     )
     return alerts, {"percentile": percentile, "threshold": threshold,
                     "warmup_days": WARMUP_DAYS, "first_usable_day": str(start_day)}
-    
+
+PASS_THROUGH_MINUTES = 60
+AMOUNT_TOLERANCE = 0.10
+MIN_PASS_THROUGH_SHARE = 0.5
+MIN_PASS_THROUGH_COUNT = 2
+
+
+def r3_rapid_pass_through(edges: DataFrame, run_id: str, rule_id: str, percentile: float = 0.999):
+    """Account passes money on quickly: an incoming payment is followed, at least one minute and at
+    most PASS_THROUGH_MINUTES later, by the account's next outgoing payment of a similar amount
+    (within AMOUNT_TOLERANCE, in USD).
+
+    Counted on the day the onward payment happens, so no data after the alert time is used. To avoid
+    flagging busy accounts on coincidental matches, at least MIN_PASS_THROUGH_SHARE of the account's
+    incoming payments that day must pass through. Self-transfers are excluded.
+    """
+    e = edges.filter(~F.col("is_self_transfer") & F.col("amount_usd").isNotNull())
+
+    events = (
+        e.select(F.col("dst_account_id").alias("account_id"), "timestamp", "transaction_id",
+                 "amount_usd", F.lit("in").alias("direction"))
+        .unionByName(
+            e.select(F.col("src_account_id").alias("account_id"), "timestamp", "transaction_id",
+                     "amount_usd", F.lit("out").alias("direction"))
+        )
+        .withColumn("ts_s", F.col("timestamp").cast("long"))
+    )
+
+    # The earliest outgoing payment from 1 minute to PASS_THROUGH_MINUTES after each event
+    following = (
+        Window.partitionBy("account_id").orderBy("ts_s")
+        .rangeBetween(60, PASS_THROUGH_MINUTES * 60)
+    )
+    outgoing = F.when(
+        F.col("direction") == "out",
+        F.struct(F.col("timestamp").alias("ts"), F.col("amount_usd").alias("amount"),
+                 F.col("transaction_id").alias("txn_id")),
+    )
+    passes = (
+        events.withColumn("next_out", F.min(outgoing).over(following))
+        .filter((F.col("direction") == "in") & F.col("next_out").isNotNull())
+        .filter(F.abs(F.col("next_out.amount") - F.col("amount_usd")) <= AMOUNT_TOLERANCE * F.col("amount_usd"))
+        .withColumn("day", F.to_date("next_out.ts"))
+    )
+
+    daily = passes.groupBy("account_id", "day").agg(
+        F.count("*").alias("n_pass_through"),
+        F.array_union(F.collect_set("transaction_id"), F.collect_set("next_out.txn_id")).alias("evidence_txn_ids"),
+    )
+
+    # Share of the account's incoming payments that day that passed through
+    incoming = (
+        e.withColumn("day", F.to_date("timestamp"))
+        .groupBy(F.col("dst_account_id").alias("account_id"), "day")
+        .agg(F.count("*").alias("n_incoming"))
+    )
+    daily = (
+        daily.join(incoming, ["account_id", "day"], "left")
+        .withColumn("share", F.col("n_pass_through") / F.col("n_incoming"))
+    )
+
+    # Mule-like pass-through is low-volume, so a percentile count threshold does not fit here:
+    # require a small fixed minimum count plus a high share (chosen from the behaviour distribution).
+    threshold = MIN_PASS_THROUGH_COUNT - 1
+    hits = daily.filter(
+        (F.col("n_pass_through") >= MIN_PASS_THROUGH_COUNT) & (F.col("share") >= MIN_PASS_THROUGH_SHARE)
+    )
+    alerts = to_alerts(
+        hits, run_id, rule_id, "account_id", "n_pass_through", threshold,
+        "Passed on %d payments within 60 minutes at a similar amount on %s (threshold: more than %d)",
+    )
+    return alerts, {
+        "min_count": MIN_PASS_THROUGH_COUNT, "min_share": MIN_PASS_THROUGH_SHARE,
+        "window_minutes": PASS_THROUGH_MINUTES, "amount_tolerance": AMOUNT_TOLERANCE,
+    }
+
 # Every rule in the current rule set. Adding a rule = one function + one line here.
 RULES = {
     "R1_fan_out_new_receivers": r1_fan_out_new_receivers,
     "R2_fan_in_new_senders": r2_fan_in_new_senders,
+    "R3_rapid_pass_through": r3_rapid_pass_through,
 }
 
 
