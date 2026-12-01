@@ -31,6 +31,17 @@ def first_usable_day(edges: DataFrame):
     return first + timedelta(days=WARMUP_DAYS)
 
 
+def first_payments(edges: DataFrame) -> DataFrame:
+    """Each sender-receiver pair's first transaction, with its calendar day as `day`.
+    The first payment is known at the moment it happens, so no future data is used."""
+    pair_first = edges.groupBy("src_account_id", "dst_account_id").agg(F.min("timestamp").alias("first_ts"))
+    return (
+        edges.join(pair_first, ["src_account_id", "dst_account_id"])
+        .filter(F.col("timestamp") == F.col("first_ts"))
+        .withColumn("day", F.to_date("timestamp"))
+    )
+
+
 def daily_threshold(daily: DataFrame, value_col: str, percentile: float, start_day) -> int:
     """Percentile of value_col over full training days from start_day onward. At least 1."""
     train = daily.filter(
@@ -73,14 +84,8 @@ def r1_fan_out_new_receivers(edges: DataFrame, run_id: str, rule_id: str, percen
     e = edges.filter(~F.col("is_self_transfer"))
     start_day = first_usable_day(e)
 
-    pair_first = e.groupBy("src_account_id", "dst_account_id").agg(F.min("timestamp").alias("first_ts"))
-    first_payments = (
-        e.join(pair_first, ["src_account_id", "dst_account_id"])
-        .filter(F.col("timestamp") == F.col("first_ts"))
-        .withColumn("day", F.to_date("timestamp"))
-    )
     daily = (
-        first_payments.groupBy("src_account_id", "day")
+        first_payments(e).groupBy("src_account_id", "day")
         .agg(
             F.countDistinct("dst_account_id").alias("n_new_receivers"),
             F.collect_set("transaction_id").alias("evidence_txn_ids"),
@@ -97,10 +102,37 @@ def r1_fan_out_new_receivers(edges: DataFrame, run_id: str, rule_id: str, percen
     return alerts, {"percentile": percentile, "threshold": threshold,
                     "warmup_days": WARMUP_DAYS, "first_usable_day": str(start_day)}
 
+def r2_fan_in_new_senders(edges: DataFrame, run_id: str, rule_id: str, percentile: float = 0.999):
+    """Account receives from unusually many senders that have never paid it before, in one calendar day.
 
+    A typical collection point. 'New' = the first payment ever from this sender to this receiver.
+    Self-transfers are excluded; warm-up days are skipped, as in R1.
+    """
+    e = edges.filter(~F.col("is_self_transfer"))
+    start_day = first_usable_day(e)
+
+    daily = (
+        first_payments(e).groupBy("dst_account_id", "day")
+        .agg(
+            F.countDistinct("src_account_id").alias("n_new_senders"),
+            F.collect_set("transaction_id").alias("evidence_txn_ids"),
+        )
+        .filter(F.col("day") >= F.lit(start_day))
+    )
+
+    threshold = daily_threshold(daily, "n_new_senders", percentile, start_day)
+    hits = daily.filter(F.col("n_new_senders") > F.lit(threshold))
+    alerts = to_alerts(
+        hits, run_id, rule_id, "dst_account_id", "n_new_senders", threshold,
+        "Received from %d new senders on %s (threshold: more than %d)",
+    )
+    return alerts, {"percentile": percentile, "threshold": threshold,
+                    "warmup_days": WARMUP_DAYS, "first_usable_day": str(start_day)}
+    
 # Every rule in the current rule set. Adding a rule = one function + one line here.
 RULES = {
     "R1_fan_out_new_receivers": r1_fan_out_new_receivers,
+    "R2_fan_in_new_senders": r2_fan_in_new_senders,
 }
 
 
