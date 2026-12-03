@@ -11,6 +11,7 @@ class ProjectConfig:
     silver_schema: str = "aml_silver"
     gold_schema: str = "aml_gold"
     ml_schema: str = "aml_ml"
+    eval_schema: str = "aml_eval"
 
     # Volume holding the uploaded CSV files
     landing_volume: str = "landing"
@@ -26,6 +27,7 @@ class ProjectConfig:
             self.silver_schema,
             self.gold_schema,
             self.ml_schema,
+            self.eval_schema,
         ]
 
     def table(self, schema: str, name: str) -> str:
