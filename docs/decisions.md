@@ -1,0 +1,50 @@
+# Project decisions
+
+Status: **provisional**, pending review by @shrutipanicker2810. Each decision is easy to reverse.
+
+## 1. Research question
+**Decision:** Does retrieving similar historical cases help investigators reconstruct and decide
+laundering schemes faster and more accurately than investigating each alert alone?
+**Why:** Detection models, explanation checks and LLM investigation agents on IBM HI-Small already
+exist in prior work. In our search we found no work on historical case retrieval or on measuring
+investigators with versus without a copilot.
+
+## 2. Point-in-time rule
+**Decision:** New features and rules use only transactions at least one minute earlier than the time
+they are computed for (timestamps have one-minute resolution).
+**Why:** Same-minute data can leak the conversion-then-payment pattern.
+**Current state:** rules R1-R4 (in open PRs) follow this. Exception: `is_conversion_leg` and
+`has_conversion_leg` (from silver) pair transactions within the same minute; report results with
+and without them.
+
+## 3. Where labels and ground truth live
+**Decision:** A separate `aml_eval` schema will hold read-only copies of the labels and the
+laundering-attempt membership, built from `aml_silver`. Only evaluation notebooks will read
+`aml_eval`; silver notebooks stay unchanged.
+**Why:** One clear rule ("only evaluation reads `aml_eval`") makes label leakage hard by accident,
+without changing existing code. Reversible by dropping the schema.
+
+## 4. Prediction unit
+**Decision:** Detectors raise account-day alerts with evidence transaction IDs (`aml_ml.alerts`).
+Evaluation will score both account-days and transactions (via the evidence).
+**Why:** Investigations start from accounts; IBM labels transactions; this supports both.
+
+## 5. Conventions
+**Pending:** ownership as proposed in the decisions document; notebook format (`.py` vs `.ipynb`).
+
+## Known label properties
+- Labels are per transaction; account-level positives need a stated rule.
+- Same-minute conversion self-transfers that are part of laundering are labelled 0 (silver EDA finding).
+- The patterns file covers 62.0% of laundering transactions (silver pattern linking).
+- After `SPLIT.main_period_end`, normal activity stops and remaining rows are mostly laundering;
+  report results with and without the tail.
+- Synthetic labels are cleaner than real ones; results are an upper bound.
+
+## Data findings that affect detection
+- "New counterparty" logic needs a 3-day warm-up: new-receiver counts were extreme on Sep 2
+  (up to 3,318 for one account) and stable from Sep 4 onward.
+- At the same percentile (99.9th, training days Sep 4-5), fan-in thresholds are much higher than
+  fan-out: 57 new senders vs 2 new receivers per day.
+- R4 funnel alerts cluster on Fridays (24 on Sep 2, 19 on Sep 9; none on Sep 3-4). One large
+  account's daily receivers also peaked on both Fridays. Whether this is a wider weekly pattern
+  has not been measured yet.
