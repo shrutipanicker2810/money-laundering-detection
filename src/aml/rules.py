@@ -211,7 +211,64 @@ RULES = {
     "R3_rapid_pass_through": r3_rapid_pass_through,
 }
 
+MIN_FUNNEL_COUNTERPARTIES = 4
+FUNNEL_RATIO_MIN = 0.5
+FUNNEL_RATIO_MAX = 1.5
 
+
+def r4_funnel_account(edges: DataFrame, run_id: str, rule_id: str):
+    """Funnel account (gather-scatter): in one calendar day the account receives from at least
+    MIN_FUNNEL_COUNTERPARTIES distinct senders AND pays at least as many distinct receivers, and the
+    money paid out is between FUNNEL_RATIO_MIN and FUNNEL_RATIO_MAX of the money received (in USD).
+
+    The money condition separates accounts that pass on what they collect from busy accounts whose
+    inflows and outflows are unrelated. Values were chosen from the behaviour distribution, not labels.
+    Self-transfers are excluded.
+    """
+    e = edges.filter(~F.col("is_self_transfer")).withColumn("day", F.to_date("timestamp"))
+
+    inflow = e.groupBy(F.col("dst_account_id").alias("account_id"), "day").agg(
+        F.countDistinct("src_account_id").alias("n_senders"), F.sum("amount_usd").alias("usd_in"))
+    outflow = e.groupBy(F.col("src_account_id").alias("account_id"), "day").agg(
+        F.countDistinct("dst_account_id").alias("n_receivers"), F.sum("amount_usd").alias("usd_out"))
+
+    flagged = (
+        inflow.join(outflow, ["account_id", "day"])
+        .filter((F.col("n_senders") >= MIN_FUNNEL_COUNTERPARTIES)
+                & (F.col("n_receivers") >= MIN_FUNNEL_COUNTERPARTIES))
+        .withColumn("out_in_ratio", F.col("usd_out") / F.col("usd_in"))
+        .filter(F.col("out_in_ratio").between(FUNNEL_RATIO_MIN, FUNNEL_RATIO_MAX))
+        .withColumn("n_counterparties", F.least("n_senders", "n_receivers"))
+    )
+
+    # Evidence: the account's incoming and outgoing transactions that day, collected only for flagged days
+    keys = flagged.select("account_id", "day")
+    evidence = (
+        e.join(keys.withColumnRenamed("account_id", "dst_account_id"), ["dst_account_id", "day"])
+        .select(F.col("dst_account_id").alias("account_id"), "day", "transaction_id")
+        .unionByName(
+            e.join(keys.withColumnRenamed("account_id", "src_account_id"), ["src_account_id", "day"])
+            .select(F.col("src_account_id").alias("account_id"), "day", "transaction_id")
+        )
+        .groupBy("account_id", "day").agg(F.collect_set("transaction_id").alias("evidence_txn_ids"))
+    )
+    hits = flagged.join(evidence, ["account_id", "day"])
+
+    alerts = to_alerts(
+        hits, run_id, rule_id, "account_id", "n_counterparties", MIN_FUNNEL_COUNTERPARTIES - 1,
+        "Received from and paid at least %d different accounts each on %s (threshold: more than %d)",
+    )
+    return alerts, {
+        "min_counterparties": MIN_FUNNEL_COUNTERPARTIES,
+        "out_in_ratio_min": FUNNEL_RATIO_MIN, "out_in_ratio_max": FUNNEL_RATIO_MAX,
+    }
+
+RULES = {
+    "R1_fan_out_new_receivers": r1_fan_out_new_receivers,
+    "R2_fan_in_new_senders": r2_fan_in_new_senders,
+    "R3_rapid_pass_through": r3_rapid_pass_through,
+    "R4_funnel_account": r4_funnel_account,
+}
 # ---------- Runner ----------
 
 def run_rules(spark, edges: DataFrame, alerts_table: str, runs_table: str, version: str = "v1") -> str:
