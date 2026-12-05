@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 from pyspark.sql import DataFrame, Window, functions as F
 
 from aml.config import SPLIT
-from aml.splits import split_col
+from aml.splits import day_split_col
 
 ALERT_COLUMNS = [
     "alert_id", "run_id", "detector", "rule_id", "account_id", "alert_ts",
@@ -69,7 +69,7 @@ def to_alerts(hits: DataFrame, run_id: str, rule_id: str, account_col: str,
         (F.col(value_col) / F.lit(threshold)).cast("double").alias("score"),
         "evidence_txn_ids",
         F.format_string(reason_fmt, F.col(value_col), F.col("day").cast("string"), F.lit(threshold)).alias("reason"),
-        split_col(F.col("day").cast("timestamp")).alias("split"),
+        day_split_col(F.col("day")).alias("split"),
     )
 
 
@@ -143,6 +143,10 @@ def r3_rapid_pass_through(edges: DataFrame, run_id: str, rule_id: str, percentil
     Counted on the day the onward payment happens, so no data after the alert time is used. To avoid
     flagging busy accounts on coincidental matches, at least MIN_PASS_THROUGH_SHARE of the account's
     incoming payments that day must pass through. Self-transfers are excluded.
+
+    Known limit: pass-throughs are counted on the onward payment's day but incoming payments on their
+    own day, so near midnight the share can exceed 1. The fixed values above are final: do not re-tune
+    them on validation or test.
     """
     e = edges.filter(~F.col("is_self_transfer") & F.col("amount_usd").isNotNull())
 
@@ -204,13 +208,6 @@ def r3_rapid_pass_through(edges: DataFrame, run_id: str, rule_id: str, percentil
         "window_minutes": PASS_THROUGH_MINUTES, "amount_tolerance": AMOUNT_TOLERANCE,
     }
 
-# Every rule in the current rule set. Adding a rule = one function + one line here.
-RULES = {
-    "R1_fan_out_new_receivers": r1_fan_out_new_receivers,
-    "R2_fan_in_new_senders": r2_fan_in_new_senders,
-    "R3_rapid_pass_through": r3_rapid_pass_through,
-}
-
 MIN_FUNNEL_COUNTERPARTIES = 4
 FUNNEL_RATIO_MIN = 0.5
 FUNNEL_RATIO_MAX = 1.5
@@ -222,8 +219,11 @@ def r4_funnel_account(edges: DataFrame, run_id: str, rule_id: str):
     money paid out is between FUNNEL_RATIO_MIN and FUNNEL_RATIO_MAX of the money received (in USD).
 
     The money condition separates accounts that pass on what they collect from busy accounts whose
-    inflows and outflows are unrelated. Values were chosen from the behaviour distribution, not labels.
-    Self-transfers are excluded.
+    inflows and outflows are unrelated. Values were chosen from the behaviour distribution, not labels,
+    and are final: do not re-tune them on validation or test. Self-transfers are excluded.
+
+    Evidence is every transaction the account made that day, so transaction-level precision is low
+    by design.
     """
     e = edges.filter(~F.col("is_self_transfer")).withColumn("day", F.to_date("timestamp"))
 
@@ -263,12 +263,15 @@ def r4_funnel_account(edges: DataFrame, run_id: str, rule_id: str):
         "out_in_ratio_min": FUNNEL_RATIO_MIN, "out_in_ratio_max": FUNNEL_RATIO_MAX,
     }
 
+# Every rule in the current rule set. Adding a rule = one function + one line here.
 RULES = {
     "R1_fan_out_new_receivers": r1_fan_out_new_receivers,
     "R2_fan_in_new_senders": r2_fan_in_new_senders,
     "R3_rapid_pass_through": r3_rapid_pass_through,
     "R4_funnel_account": r4_funnel_account,
 }
+
+
 # ---------- Runner ----------
 
 def run_rules(spark, edges: DataFrame, alerts_table: str, runs_table: str, version: str = "v1") -> str:

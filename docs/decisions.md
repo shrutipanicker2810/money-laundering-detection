@@ -13,7 +13,7 @@ investigators with versus without a copilot.
 **Decision:** New features and rules use only transactions at least one minute earlier than the time
 they are computed for (timestamps have one-minute resolution).
 **Why:** Same-minute data can leak the conversion-then-payment pattern.
-**Current state:** rules R1-R4 (in open PRs) follow this. Exception: `is_conversion_leg` and
+**Current state:** rules R1-R4 follow this. Exception: `is_conversion_leg` and
 `has_conversion_leg` (from silver) pair transactions within the same minute; report results with
 and without them.
 
@@ -23,11 +23,19 @@ laundering-attempt membership, built from `aml_silver`. Only evaluation notebook
 `aml_eval`; silver notebooks stay unchanged.
 **Why:** One clear rule ("only evaluation reads `aml_eval`") makes label leakage hard by accident,
 without changing existing code. Reversible by dropping the schema.
+**Current state:** built by `05_evaluation/00_build_eval_tables`: `transaction_labels`,
+`account_day_labels`, `attempts` and `attempt_membership`.
 
 ## 4. Prediction unit
 **Decision:** Detectors raise account-day alerts with evidence transaction IDs (`aml_ml.alerts`).
 Evaluation will score both account-days and transactions (via the evidence).
 **Why:** Investigations start from accounts; IBM labels transactions; this supports both.
+**Positive account-day:** the account sent or received at least one laundering transaction that
+calendar day.
+**Split of a day-level result:** an alert or account-day label is raised at the end of its day, so
+it takes the split of that moment (`aml.splits.day_split_col`): train up to Sep 5, validation Sep 6-7,
+test from Sep 8. Otherwise alerts for Sep 8 would count as validation while using test-period data.
+**Warm-up:** rule evaluation starts after the warm-up days, so all rules are scored on the same days.
 
 ## 5. Conventions
 **Pending:** ownership as proposed in the decisions document; notebook format (`.py` vs `.ipynb`).
@@ -48,3 +56,9 @@ Evaluation will score both account-days and transactions (via the evidence).
 - R4 funnel alerts cluster on Fridays (24 on Sep 2, 19 on Sep 9; none on Sep 3-4). One large
   account's daily receivers also peaked on both Fridays. Whether this is a wider weekly pattern
   has not been measured yet.
+- R3 and R4 limits were chosen from the behaviour distribution and are fixed; they are not re-tuned
+  on validation or test.
+- R4 evidence is every transaction the account made that day, so its transaction-level precision is
+  low by design.
+- R3's pass-through share can exceed 1 near midnight (pass-throughs counted on the onward payment's
+  day, incoming payments on their own day).
