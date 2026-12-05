@@ -4,19 +4,31 @@ Label-free. Every result carries transaction IDs and account IDs, so any claim b
 can be traced to records. Only transactions strictly before `as_of` are visible
 (decision 2 in docs/decisions.md).
 """
+from datetime import datetime, timedelta
+
 from pyspark.sql import DataFrame, Window, functions as F
 
 
-def visible_edges(edges: DataFrame, as_of: str) -> DataFrame:
-    """Edges that existed before `as_of` (strictly earlier)."""
-    return edges.filter(F.col("timestamp") < F.lit(as_of).cast("timestamp"))
+def _window_start(as_of: str, lookback_days: int) -> datetime:
+    """Start of the lookback window: lookback_days before as_of."""
+    return datetime.fromisoformat(as_of) - timedelta(days=lookback_days)
+
+
+def visible_edges(edges: DataFrame, as_of: str, lookback_days: int = None) -> DataFrame:
+    """Edges strictly before `as_of`, optionally only within the last `lookback_days`."""
+    out = edges.filter(F.col("timestamp") < F.lit(as_of).cast("timestamp"))
+    if lookback_days is not None:
+        start = _window_start(as_of, lookback_days).strftime("%Y-%m-%d %H:%M:%S")
+        out = out.filter(F.col("timestamp") >= F.lit(start).cast("timestamp"))
+    return out
 
 
 def neighbourhood(edges: DataFrame, account_id: str, as_of: str, hops: int = 1,
-                  direction: str = "both", max_frontier: int = 1000):
+                  direction: str = "both", lookback_days: int = None, max_frontier: int = 1000):
     """Edges within `hops` of `account_id`, using only transactions before `as_of`.
 
     direction: "out" (money sent), "in" (money received) or "both".
+    lookback_days, if given, limits the search to that many days before `as_of`.
     max_frontier caps how many new accounts are expanded per hop, so very busy accounts
     cannot blow up the search; `truncated` reports whether the cap was hit.
     Returns (edges with a `hop` column, truncated).
@@ -27,7 +39,7 @@ def neighbourhood(edges: DataFrame, account_id: str, as_of: str, hops: int = 1,
         raise ValueError("direction must be 'out', 'in' or 'both'")
 
     spark = edges.sparkSession
-    visible = visible_edges(edges, as_of)
+    visible = visible_edges(edges, as_of, lookback_days)
     frontier, visited, parts, truncated = {account_id}, {account_id}, [], False
 
     for hop in range(1, hops + 1):
@@ -63,4 +75,57 @@ def neighbourhood(edges: DataFrame, account_id: str, as_of: str, hops: int = 1,
     # An edge can be reached at several hops; keep the smallest
     first_hop = Window.partitionBy("transaction_id").orderBy("hop")
     result = result.withColumn("_rank", F.row_number().over(first_hop)).filter("_rank = 1").drop("_rank")
+    return result, truncated
+
+
+def trace_funds(edges: DataFrame, account_id: str, as_of: str, direction: str = "forward",
+                max_hops: int = 3, lookback_days: int = 7, max_frontier: int = 1000):
+    """Follow money from (forward) or into (backward) `account_id`, hop by hop in time order.
+
+    Forward: hop 1 is the account's outgoing payments in the window; each later hop follows a
+    receiver's outgoing payments made strictly after the money first reached it.
+    Backward: hop 1 is the account's incoming payments; each later hop follows a sender's
+    incoming payments made strictly before it paid on.
+    Uses only transactions in [as_of - lookback_days, as_of); self-transfers are excluded.
+    Each account is expanded once; max_frontier caps accounts per hop.
+    Returns (edges with a `hop` column, truncated).
+    """
+    if direction not in ("forward", "backward"):
+        raise ValueError("direction must be 'forward' or 'backward'")
+    if not 1 <= max_hops <= 5:
+        raise ValueError("max_hops must be between 1 and 5")
+
+    spark = edges.sparkSession
+    visible = visible_edges(edges, as_of, lookback_days).filter(~F.col("is_self_transfer"))
+
+    if direction == "forward":
+        here, there, pick_bound, later = "src_account_id", "dst_account_id", F.min, True
+        first_bound = _window_start(as_of, lookback_days) - timedelta(seconds=1)
+    else:
+        here, there, pick_bound, later = "dst_account_id", "src_account_id", F.max, False
+        first_bound = datetime.fromisoformat(as_of)
+
+    frontier, visited, parts, truncated = [(account_id, first_bound)], {account_id}, [], False
+
+    for hop in range(1, max_hops + 1):
+        f = spark.createDataFrame(frontier, "account_id string, bound timestamp").withColumnRenamed("account_id", here)
+        in_order = F.col("timestamp") > F.col("bound") if later else F.col("timestamp") < F.col("bound")
+        hop_edges = visible.join(f, here).filter(in_order).drop("bound").withColumn("hop", F.lit(hop))
+        parts.append(hop_edges)
+
+        # Next frontier: each newly reached account, with the time money first reached it
+        # (forward) or last left it (backward)
+        reached = hop_edges.groupBy(F.col(there).alias("account_id")).agg(pick_bound("timestamp").alias("bound")).collect()
+        nxt = [(r["account_id"], r["bound"]) for r in reached if r["account_id"] not in visited]
+        if len(nxt) > max_frontier:
+            truncated = True
+            nxt = sorted(nxt, key=lambda x: x[1], reverse=not later)[:max_frontier]
+        visited |= {a for a, _ in nxt}
+        frontier = nxt
+        if not frontier:
+            break
+
+    result = parts[0]
+    for p in parts[1:]:
+        result = result.unionByName(p)
     return result, truncated
