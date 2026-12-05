@@ -92,8 +92,8 @@ def trace_funds(edges: DataFrame, account_id: str, as_of: str, direction: str = 
     """
     if direction not in ("forward", "backward"):
         raise ValueError("direction must be 'forward' or 'backward'")
-    if not 1 <= max_hops <= 5:
-        raise ValueError("max_hops must be between 1 and 5")
+    if not 1 <= max_hops <= 8:
+        raise ValueError("max_hops must be between 1 and 8")
 
     spark = edges.sparkSession
     visible = visible_edges(edges, as_of, lookback_days).filter(~F.col("is_self_transfer"))
@@ -129,3 +129,44 @@ def trace_funds(edges: DataFrame, account_id: str, as_of: str, direction: str = 
     for p in parts[1:]:
         result = result.unionByName(p)
     return result, truncated
+
+def find_cycles(edges: DataFrame, account_id: str, as_of: str, max_hops: int = 6,
+                lookback_days: int = 7, max_frontier: int = 1000, max_cycles: int = 20):
+    """Money that leaves `account_id` and returns to it through other accounts, in time order.
+
+    Builds on a forward trace: a cycle closes when a payment at hop 2 or later goes back into
+    `account_id`. Each cycle is reconstructed by walking back hop by hop through the earliest
+    payment into each account. Returns (cycles, truncated); each cycle is a list of edge dicts
+    (hop, timestamp, src_account_id, dst_account_id, amount_usd, transaction_id), first hop first.
+    """
+    traced, truncated = trace_funds(edges, account_id, as_of, "forward", max_hops, lookback_days, max_frontier)
+    rows = [
+        r.asDict()
+        for r in traced.select("hop", "timestamp", "src_account_id", "dst_account_id",
+                               "amount_usd", "transaction_id").collect()
+    ]
+
+    # Index edges by (hop, receiving account) for walking back
+    into = {}
+    for r in rows:
+        into.setdefault((r["hop"], r["dst_account_id"]), []).append(r)
+
+    closing = sorted(
+        (r for r in rows if r["dst_account_id"] == account_id and r["hop"] >= 2),
+        key=lambda r: r["timestamp"],
+    )
+
+    cycles = []
+    for c in closing[:max_cycles]:
+        path, node, t = [c], c["src_account_id"], c["timestamp"]
+        for h in range(c["hop"] - 1, 0, -1):
+            candidates = [e for e in into.get((h, node), []) if e["timestamp"] < t]
+            if not candidates:
+                path = None
+                break
+            e = min(candidates, key=lambda e: e["timestamp"])
+            path.append(e)
+            node, t = e["src_account_id"], e["timestamp"]
+        if path and node == account_id:
+            cycles.append(list(reversed(path)))
+    return cycles, truncated
