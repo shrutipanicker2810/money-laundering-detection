@@ -49,3 +49,19 @@ R2, R3 and R4 cover no attempts.
 - Cycle, stack, random and fan-in attempts are invisible to single-account rules.
 - R1's precision is likely higher than on real data: normal accounts in the simulation rarely
   pay several new receivers in one day.
+
+## Graph tool: find_cycles
+
+`05_evaluation/02_evaluate_find_cycles`: for each of the 44 CYCLE attempts in train and val, start at the
+sender of the attempt's first transaction, set as_of one minute after the attempt ends (max 12 hops), and check
+whether a found cycle covers the attempt.
+
+| Check | Recovered |
+| --- | --- |
+| Same accounts as the attempt | 37 / 44 (84%) |
+| Exactly the attempt's transactions | 22 / 44 (50%) |
+
+- 4 of the 7 misses have hops that are not strictly later than the previous hop, so they are excluded by
+  the point-in-time rule.
+- Exact paths are ambiguous when accounts trade back and forth: several sets of payments form the same loop.
+- This measures reconstruction from a known starting account, not detection. Rules R1-R4 cover 0% of cycle attempts.
