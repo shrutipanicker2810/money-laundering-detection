@@ -92,8 +92,8 @@ def trace_funds(edges: DataFrame, account_id: str, as_of: str, direction: str = 
     """
     if direction not in ("forward", "backward"):
         raise ValueError("direction must be 'forward' or 'backward'")
-    if not 1 <= max_hops <= 8:
-        raise ValueError("max_hops must be between 1 and 8")
+    if not 1 <= max_hops <= 12:
+        raise ValueError("max_hops must be between 1 and 12")
 
     spark = edges.sparkSession
     visible = visible_edges(edges, as_of, lookback_days).filter(~F.col("is_self_transfer"))
@@ -164,7 +164,7 @@ def find_cycles(edges: DataFrame, account_id: str, as_of: str, max_hops: int = 6
             if not candidates:
                 path = None
                 break
-            e = min(candidates, key=lambda e: e["timestamp"])
+            e = max(candidates, key=lambda e: e["timestamp"])
             path.append(e)
             node, t = e["src_account_id"], e["timestamp"]
         if path and node == account_id:
