@@ -49,3 +49,41 @@ R2, R3 and R4 cover no attempts.
 - Cycle, stack, random and fan-in attempts are invisible to single-account rules.
 - R1's precision is likely higher than on real data: normal accounts in the simulation rarely
   pay several new receivers in one day.
+
+## Model v0: LightGBM (in progress)
+
+`07_models/01_lgbm`: the same LightGBM model trained on two feature sets, train split from Sep 4
+(970,109 transactions, 1,176 laundering), validation 1,015,602 transactions (1,082 laundering).
+
+**Setup notes**
+- A first run with `scale_pos_weight` of about 824 failed: training stopped after 2-5 trees and many validation
+  scores were exactly 1.0, so rankings were tied. Class weighting was removed (PR-AUC only needs a ranking), with
+  up to 3,000 trees, learning rate 0.03 and early stopping after 200 rounds on validation PR-AUC.
+
+| Model | Features | Best iteration | Train PR-AUC | Val PR-AUC | Val best F1 | Precision / recall at best F1 | Precision top 100 / top 500 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Transaction features | 13 | 125 | 0.3925 | 0.2869 | 0.3764 | 52.0% / 29.5% | 83% / 57.8% |
+| Transaction + graph features | 31 | 200 | 0.8811 | 0.5876 | 0.6190 | 85.8% / 48.4% | 100% / 92.8% |
+
+Best F1 uses a threshold chosen on validation, so it is slightly optimistic; PR-AUC and top-K precision do not
+depend on a threshold. Not directly comparable with published results, which train from Sep 1 and report test scores.
+
+**Top features of the graph model (share of gain):** `hour` 28.5%, `has_conversion_leg` 21.3%, `is_new_pair` 8.8%,
+`amount_usd` 6.0%, `dst_secs_since_prev` 5.1%. `hour` and `has_conversion_leg` may be simulator artifacts;
+they will be tested by removal.
+
+### Shortcut test (graph model, validation)
+
+| Model | Features | Val PR-AUC | Share of full PR-AUC |
+| --- | --- | --- | --- |
+| Full | 31 | 0.5876 | 100% |
+| Without `hour` | 30 | 0.5834 | 99.3% |
+| Without conversion legs (`is_conversion_leg`, `has_conversion_leg`) | 29 | 0.4885 | 83.1% |
+| Without `payment_format` | 30 | 0.5751 | 97.9% |
+| Without all three | 27 | 0.4676 | 79.6% |
+
+- `hour` has the largest gain share (28.5%) but removing it costs under 1%: other features carry the same
+  information.
+- Conversion-leg flags account for most of the loss (17%).
+- Without all three, the graph model (0.468) still clearly beats the transaction-only model with all
+  features (0.287).
