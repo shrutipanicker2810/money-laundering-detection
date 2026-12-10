@@ -25,6 +25,9 @@ laundering-attempt membership, built from `aml_silver`. Only evaluation notebook
 without changing existing code. Reversible by dropping the schema.
 **Current state:** built by `05_evaluation/00_build_eval_tables`: `transaction_labels`,
 `account_day_labels`, `attempts` and `attempt_membership`.
+**Amendment (model training):** training notebooks read labels from `aml_eval` for the training split only,
+since supervised models need them. Validation labels are used only for early stopping, threshold choice and
+scoring; test labels are used once, for the final comparison.
 
 ## 4. Prediction unit
 **Decision:** Detectors raise account-day alerts with evidence transaction IDs (`aml_ml.alerts`).

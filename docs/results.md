@@ -49,3 +49,71 @@ R2, R3 and R4 cover no attempts.
 - Cycle, stack, random and fan-in attempts are invisible to single-account rules.
 - R1's precision is likely higher than on real data: normal accounts in the simulation rarely
   pay several new receivers in one day.
+
+## Model v0: LightGBM
+
+`07_models/01_lgbm`: the same LightGBM model trained on two feature sets, on the train split from Sep 4
+(970,109 transactions, 1,176 laundering), with validation 1,015,602 transactions (1,082 laundering).
+
+**Setup notes**
+- A first run with `scale_pos_weight` of about 824 failed: training stopped after 2-5 trees and many validation
+  scores were exactly 1.0, so rankings were tied. Class weighting was removed (PR-AUC only needs a ranking), with
+  up to 3,000 trees, learning rate 0.03 and early stopping after 200 rounds on validation PR-AUC.
+
+### Transaction-level results (validation)
+
+| Model | Features | Best iteration | Train PR-AUC | Val PR-AUC | Val best F1 | Precision / recall at best F1 | Precision top 100 / top 500 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Transaction features | 13 | 125 | 0.3925 | 0.2869 | 0.3764 | 52.0% / 29.5% | 83% / 57.8% |
+| Transaction + graph features | 31 | 200 | 0.8811 | 0.5876 | 0.6190 | 85.8% / 48.4% | 100% / 92.8% |
+
+Best F1 uses a threshold chosen on validation, so it is slightly optimistic; PR-AUC and top-K precision do not
+depend on a threshold. Not directly comparable with published results, which train from Sep 1 and report test scores.
+
+**Top features of the graph model (share of gain):** `hour` 28.5%, `has_conversion_leg` 21.3%, `is_new_pair` 8.8%,
+`amount_usd` 6.0%, `dst_secs_since_prev` 5.1%.
+
+### Shortcut test (graph model, validation)
+
+| Model | Features | Val PR-AUC | Share of full PR-AUC |
+| --- | --- | --- | --- |
+| Full | 31 | 0.5876 | 100% |
+| Without `hour` | 30 | 0.5834 | 99.3% |
+| Without conversion legs (`is_conversion_leg`, `has_conversion_leg`) | 29 | 0.4885 | 83.1% |
+| Without `payment_format` | 30 | 0.5751 | 97.9% |
+| Without all three | 27 | 0.4676 | 79.6% |
+
+- `hour` has the largest gain share but removing it costs under 1%: other features carry the same information.
+- Conversion-leg flags account for most of the loss (17%).
+- Without all three, the graph model (0.468) still clearly beats the transaction-only model with all features (0.287).
+
+### Account-day comparison with Baseline v1 (validation, Sep 6-7)
+
+Model alerts: run `41f8a94b-8e18-4833-99e5-72c2b3a2234f` (detector `gbt`, rule `GBT_v0_graph`). Each transaction's
+score is given to its sender and receiver; an account-day is alerted when its highest score is at least 0.5694
+(the best-F1 threshold on validation). Scored with `05_evaluation/01_evaluate_rules` (`DETECTOR = "gbt"`).
+Training-split alerts are in-sample and not compared.
+
+| Validation | Rules R1-R4 | LightGBM + graph |
+| --- | --- | --- |
+| Account-day alerts | 86 | 908 |
+| Account-day precision | 33.7% | 86.3% |
+| Account-day recall | 1.8% | 48.9% |
+| Evidence transactions | 2,151 | 419 |
+| Evidence precision | 4.1% | 83.1% |
+| Share of laundering transactions in evidence | 8.2% | 32.2% |
+
+**Same workload:** the model's 86 highest-scoring validation account-days are all positive (100%), against
+29 / 86 (33.7%) for the rules.
+
+**Validation-only attempt coverage (76 attempts):** fan-out 76.9%, cycle 72.7%, bipartite 66.7%,
+scatter-gather 55.6%, stack 46.7%, fan-in 42.9%, random 33.3%, gather-scatter 33.3%; 42 / 76 (55.3%) overall.
+Rules R1-R4 cover 0% of cycle, stack, fan-in and random attempts. A coverage table mixing train and val
+attempts was higher (e.g. stack 69%), because training attempts are in-sample.
+
+**Out-of-sample check (Sep 7 only):** transactions split at Sep 6 13:36 but account-days by whole day, so
+Sep 6 validation account-days include training-period transactions. Sep 7 has no overlap with training:
+769 positive account-days; rules 50 alerts, 18 positive (36.0% precision, 2.3% recall); model 462 alerts,
+394 positive (85.3% precision, 51.2% recall); the model's top 50 are all positive (100%). The full-validation
+figures above are therefore not materially inflated. The threshold was chosen on validation; final test
+scoring will use it fixed.
