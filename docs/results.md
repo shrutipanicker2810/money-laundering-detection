@@ -117,3 +117,19 @@ Sep 6 validation account-days include training-period transactions. Sep 7 has no
 394 positive (85.3% precision, 51.2% recall); the model's top 50 are all positive (100%). The full-validation
 figures above are therefore not materially inflated. The threshold was chosen on validation; final test
 scoring will use it fixed.
+
+## Retrieval of similar past cases (ideal query)
+
+`05_evaluation/03_evaluate_retrieval`: each of the 76 validation attempts queries the 199 training archive cases
+that ended before it, using the attempt's own transactions (the scheme fully known). Does the retrieved case
+share the attempt's pattern type?
+
+| Method | Top 1 | Majority vote of top 5 | Pattern among top 5 |
+| --- | --- | --- | --- |
+| Text embedding of the shape description (`databricks-bge-large-en`) | 23.7% | 27.6% | 75.0% |
+| Numeric shape statistics (standardized, Euclidean) | 82.9% | 78.9% | 96.1% |
+| Chance | 12.4% (random) / 14.5% (always "CYCLE") | - | 48.1% (5 random) |
+
+- Comparing shape statistics as numbers beats embedding them as text by a wide margin.
+- IBM generates each pattern from a template, so shape statistics of the full scheme nearly identify the pattern.
+  This is an upper bound: a real query comes from an alert's evidence, which is incomplete and noisy.
