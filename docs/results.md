@@ -94,6 +94,9 @@ score is given to its sender and receiver; an account-day is alerted when its hi
 (the best-F1 threshold on validation). Scored with `05_evaluation/01_evaluate_rules` (`DETECTOR = "gbt"`).
 Training-split alerts are in-sample and not compared.
 
+Run `1a11770e-8aa8-44af-adc1-3fa66f7b4a37` retrained the same model and produced the same 1,922 alerts as `41f8a94b...`
+(LightGBM with a fixed seed); its transaction scores are saved in `aml_ml.transaction_scores`.
+
 | Validation | Rules R1-R4 | LightGBM + graph |
 | --- | --- | --- |
 | Account-day alerts | 86 | 908 |
@@ -133,3 +136,19 @@ share the attempt's pattern type?
 - Comparing shape statistics as numbers beats embedding them as text by a wide margin.
 - IBM generates each pattern from a template, so shape statistics of the full scheme nearly identify the pattern.
   This is an upper bound: a real query comes from an alert's evidence, which is incomplete and noisy.
+
+## Retrieval from a case's evidence (realistic query)
+
+`05_evaluation/04_evaluate_case_retrieval`: 636 validation cases whose evidence overlaps a laundering attempt. Shape
+statistics are computed from the case's evidence only (the same way as the archive, checked on 5 attempts), and the
+most similar training archive cases that ended before the evidence are retrieved.
+
+| Query | Top 1 | Majority vote of top 5 | Pattern among top 5 |
+| --- | --- | --- | --- |
+| The scheme's true transactions (ideal) | 82.9% | 78.9% | 96.1% |
+| The case's evidence (realistic) | 10.8% | 11.3% | 28.0% |
+| Chance | 12.3% | - | 47.8% |
+
+- Case evidence is clean but incomplete: on average 97.4% of it belongs to the scheme (median 100%), but it covers
+  only the alerted account's fragment, whose shape resembles small schemes.
+- Retrieval from fragments is no better than chance; it needs the scheme reconstructed first.

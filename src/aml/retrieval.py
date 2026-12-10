@@ -62,3 +62,17 @@ def similar_cases_numeric(query_row, archive_pdf, mean, std, k: int = 5):
     out = archive_pdf.iloc[top].drop(columns=["shape_embedding"]).copy()
     out["distance"] = dist[top]
     return out.reset_index(drop=True)
+
+def shape_from_transactions(txns):
+    """Shape statistics (same columns as the archive) from transactions with
+    src_account_id, dst_account_id and timestamp columns."""
+    senders, receivers = set(txns["src_account_id"]), set(txns["dst_account_id"])
+    hours = (txns["timestamp"].max() - txns["timestamp"].min()).total_seconds() / 3600
+    return pd.Series({
+        "n_transactions": len(txns),
+        "n_accounts": len(senders | receivers),
+        "duration_hours": round(hours, 1),
+        "max_receivers_per_sender": txns.groupby("src_account_id")["dst_account_id"].nunique().max(),
+        "max_senders_per_receiver": txns.groupby("dst_account_id")["src_account_id"].nunique().max(),
+        "n_pass_through_accounts": len(senders & receivers),
+    })
