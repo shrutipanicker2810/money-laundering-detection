@@ -152,3 +152,26 @@ most similar training archive cases that ended before the evidence are retrieved
 - Case evidence is clean but incomplete: on average 97.4% of it belongs to the scheme (median 100%), but it covers
   only the alerted account's fragment, whose shape resembles small schemes.
 - Retrieval from fragments is no better than chance; it needs the scheme reconstructed first.
+
+## Reconstruction and investigation delay
+
+`05_evaluation/05_evaluate_reconstruction`: 636 validation cases. Reconstruction follows transactions the model
+scores >= 0.3 (validation period only; training-period scores are in-sample) from the case's accounts, using only
+transactions before the investigation time = alert + delay, capped at the end of validation. Each case's true
+scheme is the attempt with the largest overlap (ties broken by attempt ID).
+
+| Setting | Delay (days) | Cases capped | Reachable | Scheme recall | Precision | Top 1 | Vote top 5 | Pattern in top 5 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Evidence only | 0 | 0% | 17.5% | 13.3% | 97.4% | 11.2% | 11.9% | 28.9% |
+| Evidence only | 1 | 14.5% | 34.6% | 13.3% | 97.4% | 13.2% | 13.5% | 32.4% |
+| Evidence only | 2 | 65.4% | 41.7% | 13.3% | 97.4% | 10.7% | 13.1% | 35.2% |
+| Follow >= 0.3 | 0 | 0% | 17.5% | 17.3% | 96.2% | 16.0% | 17.6% | 35.1% |
+| Follow >= 0.3 | 1 | 14.5% | 34.6% | 25.2% | 95.5% | 23.9% | 24.4% | 44.3% |
+| Follow >= 0.3 | 2 | 65.4% | 41.7% | 29.1% | 94.9% | 25.2% | 25.0% | 49.8% |
+
+- Reachable = share of the scheme between the start of validation and the investigation time (per-case average).
+  On average 40.9% of a scheme lies before validation and is excluded here.
+- At the alert, most of the scheme is not yet visible; reconstruction recovers about 70% of what is reachable
+  after 2 days, staying about 95% precise.
+- Retrieval rises from chance level (11.2% top 1) to about twice chance (25.2%), far below the ideal query (82.9%).
+- Most 2-day investigations are capped at the end of validation, so that row understates a full 2-day delay.
