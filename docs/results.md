@@ -94,6 +94,9 @@ score is given to its sender and receiver; an account-day is alerted when its hi
 (the best-F1 threshold on validation). Scored with `05_evaluation/01_evaluate_rules` (`DETECTOR = "gbt"`).
 Training-split alerts are in-sample and not compared.
 
+Run `1a11770e-8aa8-44af-adc1-3fa66f7b4a37` retrained the same model and produced the same 1,922 alerts as `41f8a94b...`
+(LightGBM with a fixed seed); its transaction scores are saved in `aml_ml.transaction_scores`.
+
 | Validation | Rules R1-R4 | LightGBM + graph |
 | --- | --- | --- |
 | Account-day alerts | 86 | 908 |
@@ -117,3 +120,58 @@ Sep 6 validation account-days include training-period transactions. Sep 7 has no
 394 positive (85.3% precision, 51.2% recall); the model's top 50 are all positive (100%). The full-validation
 figures above are therefore not materially inflated. The threshold was chosen on validation; final test
 scoring will use it fixed.
+
+## Retrieval of similar past cases (ideal query)
+
+`05_evaluation/03_evaluate_retrieval`: each of the 76 validation attempts queries the 199 training archive cases
+that ended before it, using the attempt's own transactions (the scheme fully known). Does the retrieved case
+share the attempt's pattern type?
+
+| Method | Top 1 | Majority vote of top 5 | Pattern among top 5 |
+| --- | --- | --- | --- |
+| Text embedding of the shape description (`databricks-bge-large-en`) | 23.7% | 27.6% | 75.0% |
+| Numeric shape statistics (standardized, Euclidean) | 82.9% | 78.9% | 96.1% |
+| Chance | 12.4% (random) / 14.5% (always "CYCLE") | - | 48.1% (5 random) |
+
+- Comparing shape statistics as numbers beats embedding them as text by a wide margin.
+- IBM generates each pattern from a template, so shape statistics of the full scheme nearly identify the pattern.
+  This is an upper bound: a real query comes from an alert's evidence, which is incomplete and noisy.
+
+## Retrieval from a case's evidence (realistic query)
+
+`05_evaluation/04_evaluate_case_retrieval`: 636 validation cases whose evidence overlaps a laundering attempt. Shape
+statistics are computed from the case's evidence only (the same way as the archive, checked on 5 attempts), and the
+most similar training archive cases that ended before the evidence are retrieved.
+
+| Query | Top 1 | Majority vote of top 5 | Pattern among top 5 |
+| --- | --- | --- | --- |
+| The scheme's true transactions (ideal) | 82.9% | 78.9% | 96.1% |
+| The case's evidence (realistic) | 10.8% | 11.3% | 28.0% |
+| Chance | 12.3% | - | 47.8% |
+
+- Case evidence is clean but incomplete: on average 97.4% of it belongs to the scheme (median 100%), but it covers
+  only the alerted account's fragment, whose shape resembles small schemes.
+- Retrieval from fragments is no better than chance; it needs the scheme reconstructed first.
+
+## Reconstruction and investigation delay
+
+`05_evaluation/05_evaluate_reconstruction`: 636 validation cases. Reconstruction follows transactions the model
+scores >= 0.3 (validation period only; training-period scores are in-sample) from the case's accounts, using only
+transactions before the investigation time = alert + delay, capped at the end of validation. Each case's true
+scheme is the attempt with the largest overlap (ties broken by attempt ID).
+
+| Setting | Delay (days) | Cases capped | Reachable | Scheme recall | Precision | Top 1 | Vote top 5 | Pattern in top 5 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Evidence only | 0 | 0% | 17.5% | 13.3% | 97.4% | 11.2% | 11.9% | 28.9% |
+| Evidence only | 1 | 14.5% | 34.6% | 13.3% | 97.4% | 13.2% | 13.5% | 32.4% |
+| Evidence only | 2 | 65.4% | 41.7% | 13.3% | 97.4% | 10.7% | 13.1% | 35.2% |
+| Follow >= 0.3 | 0 | 0% | 17.5% | 17.3% | 96.2% | 16.0% | 17.6% | 35.1% |
+| Follow >= 0.3 | 1 | 14.5% | 34.6% | 25.2% | 95.5% | 23.9% | 24.4% | 44.3% |
+| Follow >= 0.3 | 2 | 65.4% | 41.7% | 29.1% | 94.9% | 25.2% | 25.0% | 49.8% |
+
+- Reachable = share of the scheme between the start of validation and the investigation time (per-case average).
+  On average 40.9% of a scheme lies before validation and is excluded here.
+- At the alert, most of the scheme is not yet visible; reconstruction recovers about 70% of what is reachable
+  after 2 days, staying about 95% precise.
+- Retrieval rises from chance level (11.2% top 1) to about twice chance (25.2%), far below the ideal query (82.9%).
+- Most 2-day investigations are capped at the end of validation, so that row understates a full 2-day delay.

@@ -65,3 +65,11 @@ test from Sep 8. Otherwise alerts for Sep 8 would count as validation while usin
   low by design.
 - R3's pass-through share can exceed 1 near midnight (pass-throughs counted on the onward payment's
   day, incoming payments on their own day).
+
+  ## 6. Historical case archive
+
+**Decision:** `aml_ml.case_archive` holds one closed case per laundering attempt (pattern type, shape statistics,
+end time, evidence IDs and an embedded shape description), playing the role of a bank's database of past
+confirmed cases. It is derived from labels, so it is an exception to decision 3, under two rules:
+- the embedded description excludes the pattern type, so retrieval matches on shape, not on labels;
+- retrieval returns only cases that ended before the case being investigated, and in evaluation only training-period cases.
