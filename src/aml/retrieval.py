@@ -19,7 +19,9 @@ def load_archive(spark, archive_table: str, as_of: str = None, splits: list = No
         df = df.filter(F.col("end_ts") < F.lit(as_of).cast("timestamp"))
     if splits is not None:
         df = df.filter(F.col("attempt_split").isin(splits))
-    return df.toPandas()
+    pdf = df.toPandas()
+    pdf.attrs = {}  # Spark Connect metadata; pandas deep-copies it into every derived frame, which is very slow
+    return pdf
 
 
 def similar_cases(query_embedding, archive_pdf, k: int = 5):
