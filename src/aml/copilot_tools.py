@@ -78,6 +78,9 @@ class CaseTools:
             "first_day": str(self.case["first_day"]), "last_day": str(self.case["last_day"]),
             "investigation_time": str(self.as_of), "detectors": list(self.case["detectors"]),
             "rules": list(self.case["rule_ids"]), "n_evidence": len(ev), "evidence": records,
+            "evidence_amount_usd": {"total": round(float(ev["amount_usd"].sum()), 2),
+            "min": round(float(ev["amount_usd"].min()), 2),
+            "max": round(float(ev["amount_usd"].max()), 2)},
         }
         self._log("get_case", {}, _ids(records))
         return result
@@ -94,6 +97,9 @@ class CaseTools:
         result = {
             "n_transactions": len(recon), "n_added": len(recon) - len(ev), "truncated": truncated,
             "shape": {k: float(v) for k, v in shape_from_transactions(recon).items()},
+            "amount_usd": {"total": round(float(recon["amount_usd"].sum()), 2),
+            "min": round(float(recon["amount_usd"].min()), 2),
+            "max": round(float(recon["amount_usd"].max()), 2)},
             "transactions": records,
         }
         self._log("reconstruct_case", {"score_threshold": SCORE_THRESHOLD}, _ids(records))

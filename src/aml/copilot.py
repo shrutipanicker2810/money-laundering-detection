@@ -23,7 +23,8 @@ SYSTEM_PROMPT = """You are an anti-money-laundering investigation assistant. You
 
 Rules:
 - Use only facts returned by the tools. Never invent transactions, accounts, amounts or dates.
-- Cite every factual claim with the transaction IDs that support it, written as [txn:ID]. Use only IDs that appear in tool results.
+- End every factual sentence with its source. Cite transactions as [txn:ID] (only IDs that appear in tool results), facts from get_case as [case], results of reconstruct_case (shape statistics and amount_usd total/min/max) as [shape], and past cases by their archive_case_id (e.g. hist_4). Every number in a sentence must come from the source it cites.
+- Describe amounts as USD equivalents (amount_usd); the tools do not report currencies.
 - Similar past cases are candidate typologies to check, not conclusions.
 - Do not decide whether the case is money laundering. The investigator decides.
 - Start by calling get_case, then reconstruct_case. Use the other tools when they help.
