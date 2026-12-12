@@ -175,3 +175,30 @@ scheme is the attempt with the largest overlap (ties broken by attempt ID).
   after 2 days, staying about 95% precise.
 - Retrieval rises from chance level (11.2% top 1) to about twice chance (25.2%), far below the ideal query (82.9%).
 - Most 2-day investigations are capped at the end of validation, so that row understates a full 2-day delay.
+
+## Prefix archive
+
+`08_investigation/02_build_prefix_archive` -> `aml_ml.case_archive_prefix`: snapshots of each past scheme at its first
+25%, 50% and 75% of transactions (in time order) plus the full scheme, 1,192 in total (identical snapshots of small
+schemes kept once). A snapshot is available only after its whole scheme ends.
+
+`05_evaluation/06_evaluate_prefix_retrieval`: the same 636 reconstructions as above, retrieved against the full and the
+prefix archive; each past scheme counts once (its best-matching snapshot).
+
+| Setting | Delay (days) | Top 1 (full / prefix) | Vote top 5 (full / prefix) | Pattern in top 5 (full / prefix) |
+| --- | --- | --- | --- | --- |
+| Evidence only | 0 | 11.2% / 11.6% | 11.9% / 12.7% | 28.9% / 47.5% |
+| Evidence only | 1 | 13.2% / 13.4% | 13.5% / 12.1% | 32.4% / 44.7% |
+| Evidence only | 2 | 10.7% / 10.7% | 13.1% / 12.3% | 35.2% / 40.9% |
+| Follow >= 0.3 | 0 | 16.0% / 17.8% | 17.6% / 19.3% | 35.1% / 56.1% |
+| Follow >= 0.3 | 1 | 23.9% / 26.9% | 24.4% / 26.4% | 44.3% / 62.6% |
+| Follow >= 0.3 | 2 | 25.2% / 28.9% | 25.0% / 33.8% | 49.8% / 57.4% |
+
+Chance: 12.3% top 1, 47.8% pattern in top 5.
+
+- The prefix archive mainly improves the shortlist (pattern in top 5, up to 62.6%); the top match improves by at most 3.7 points.
+- Retrieval is useful as a shortlist of candidate typologies, not as a single answer.
+
+**Runtime:** clearing `DataFrame.attrs` after `toPandas()` (Spark Connect metadata that pandas deep-copies into every
+derived frame) cut reconstruction and retrieval from about 930 ms to about 30 ms per case; `05_evaluate_reconstruction`
+now runs in 29 seconds instead of about 17 minutes, with identical results.
