@@ -202,3 +202,26 @@ Chance: 12.3% top 1, 47.8% pattern in top 5.
 **Runtime:** clearing `DataFrame.attrs` after `toPandas()` (Spark Connect metadata that pandas deep-copies into every
 derived frame) cut reconstruction and retrieval from about 930 ms to about 30 ms per case; `05_evaluate_reconstruction`
 now runs in 29 seconds instead of about 17 minutes, with identical results.
+
+## Copilot evaluation
+
+`05_evaluation/07_evaluate_copilot`: 24 validation cases (3 per pattern type, seed 42), each investigated by the
+copilot (Llama 3.3 70B) 1 day after the alert, with and without the similar-cases tool. The prompt gives both
+conditions the 8 IBM pattern names with one-line descriptions and asks for at most three, ranked. Results:
+`aml_eval.copilot_eval_v3`, which stores each run's tool calls and messages so the validator can be rerun offline.
+
+| | With retrieval | Without retrieval | Retrieval alone (no LLM) |
+| --- | --- | --- | --- |
+| True pattern ranked first | 29.2% (7/24) | 25.0% (6/24) | 41.7% (10/24) |
+| True pattern in top 3 | 58.3% | 58.3% | - |
+| Reports passing the validator | 62.5% | 70.8% | - |
+| Mean flags per report | 0.79 | 0.88 | - |
+
+- Flags across all 48 reports: 24 uncited factual sentences, 8 numbers not in the cited source, 8 elided citations.
+- The copilot often overrides a correct shortlist (e.g. both scatter-gather cases where retrieval was right were
+  ranked FAN-OUT first) and gives the same ranking with or without retrieval in many cases.
+- With 24 cases, one case is 4.2 points: the with/without difference is not meaningful.
+- Earlier runs (`copilot_eval`, `copilot_eval_v2`) are not comparable: the first measured vocabulary (no pattern
+  names were given) and the second used a validator with parsing bugs.
+- Validator rule: a sentence needs a citation only if it states a specific fact (account, date or time, or a number
+  other than a small count).
