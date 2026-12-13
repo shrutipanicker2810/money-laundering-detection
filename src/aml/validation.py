@@ -14,7 +14,36 @@ SOURCE_TAG = re.compile(r"\[(case|shape)\]")
 ACCOUNT = re.compile(r"\b[0-9A-Fa-f]{2,}_[0-9A-Fa-f]{6,}\b")
 PAST_CASE = re.compile(r"\bhist_\d+\b")
 NUMBER = re.compile(r"(?<![\w.\-])-?\d[\d,]*(?:\.\d+)?(?![\w.])")
+TIME = re.compile(r"\b\d{1,2}:\d{2}(?::\d{2})?\b")
+ISO_DATE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
+LIST_MARKER = re.compile(r"^\s*(?:[-*]|\d+[.)])\s+")
+WRITTEN_DATE = re.compile(
+    r"\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{1,2},?\s+\d{4}\b", re.IGNORECASE)
 
+
+def _sources(sentence):
+    """Cited transaction IDs, source tags and whether a past case is cited, reading combined brackets
+    such as [case, txn:123] or [txn:1, txn:2]."""
+    ids, tags, past = [], set(), bool(PAST_CASE.search(sentence))
+    for group in CITE_GROUP.findall(sentence):
+        for tok in re.split(r"[,;]\s*", group):
+            tok = tok.strip()
+            m = re.fullmatch(r"txn:\s*(-?\d+)", tok)
+            if m:
+                ids.append(m.group(1))
+            elif tok.lower() in ("case", "shape"):
+                tags.add(tok.lower())
+    return ids, tags, past
+
+def _states_fact(sentence):
+    """True if a sentence states a specific fact: an account, a date or time, or a number other than a small count."""
+    if ACCOUNT.search(sentence) or TIME.search(sentence) or ISO_DATE.search(sentence) or WRITTEN_DATE.search(sentence):
+        return True
+    for tok in NUMBER.findall(sentence):
+        x = float(tok.replace(",", ""))
+        if not (x <= 10 and float(x).is_integer()):
+            return True
+    return False
 
 def _numbers(text):
     vals = set()
@@ -56,7 +85,7 @@ def _tool_results(messages):
 
 
 HEADING = re.compile(
-    r"^\s*(?:#+\s*)?(?:\d\.\s*)?\**\s*(summary|money flow|candidate typolog(?:y|ies)|gaps(?: and next steps)?)\s*\**\s*:?\s*",
+    r"^\s*(?:#+\s*)?(?:\d\.\s*)?(?:step\s*\d+\s*:\s*)?\**\s*(summary|money flow|candidate typolog(?:y|ies)|gaps(?: and next steps)?)\s*\**\s*:?\s*",
     re.IGNORECASE,
 )
 
@@ -72,6 +101,7 @@ def _sentences(report):
             section = 1 if name.startswith("summary") else 2 if name.startswith("money") else \
                 3 if name.startswith("candidate") else 4
             line = line[m.end():]
+        line = LIST_MARKER.sub("", line)
         for s in re.split(r"(?<=[.!?])\s+(?=[A-Z])", line.strip()):
             if s:
                 out.append((section, s))
@@ -84,14 +114,17 @@ def validate_report(report, calls, messages):
     tool_text = "\n".join(m["content"] for m in messages if m.get("role") == "tool" and m.get("content"))
     known_accounts = set(ACCOUNT.findall(tool_text))
 
-    # Numbers available per source
-    txn_numbers = {}
+    # Numbers available per source; for each transaction, also the summary numbers of the tool result it came from
+    txn_numbers, txn_context = {}, {}
     for payloads in results.values():
         for p in payloads:
             if isinstance(p, dict):
+                summary = _nums({k: v for k, v in p.items() if k not in ("evidence", "transactions")})
                 for key in ("evidence", "transactions"):
                     for t in p.get(key, []) or []:
-                        txn_numbers[str(t.get("transaction_id"))] = _nums({"amount_usd": t.get("amount_usd")})
+                        tid = str(t.get("transaction_id"))
+                        txn_numbers[tid] = _nums({"amount_usd": t.get("amount_usd")})
+                        txn_context.setdefault(tid, set()).update(summary)
     case_numbers = set().union(*[_nums({k: v for k, v in p.items() if k != "evidence"})
                                  for p in results.get("get_case", []) if isinstance(p, dict)] or [set()])
     shape_numbers = set().union(*[_nums({k: v for k, v in p.items() if k != "transactions"})
@@ -100,12 +133,13 @@ def validate_report(report, calls, messages):
 
     flags, factual = [], 0
     for section, s in _sentences(report):
-        ids = _cited_ids(s)
-        tags = set(SOURCE_TAG.findall(s))
-        cites_past = bool(PAST_CASE.search(s))
+        ids, tags, cites_past = _sources(s)
         for tid in ids:
             if tid not in shown_ids:
                 flags.append({"check": "cited ID not shown", "detail": tid, "sentence": s})
+        for group in CITE_GROUP.findall(s):
+            if "..." in group or "…" in group:
+                flags.append({"check": "elided citation", "detail": group[:60], "sentence": s})
         for acc in ACCOUNT.findall(s):
             if acc not in known_accounts:
                 flags.append({"check": "unknown account", "detail": acc, "sentence": s})
@@ -113,11 +147,12 @@ def validate_report(report, calls, messages):
             continue
         factual += 1
         if not (ids or tags or cites_past):
-            flags.append({"check": "uncited sentence", "detail": "", "sentence": s})
+            if _states_fact(s):
+                flags.append({"check": "uncited sentence", "detail": "", "sentence": s})
             continue
         allowed = set()
         for tid in ids:
-            allowed |= txn_numbers.get(tid, set())
+            allowed |= txn_numbers.get(tid, set()) | txn_context.get(tid, set())
         if "case" in tags:
             allowed |= case_numbers
         if "shape" in tags:
@@ -125,6 +160,7 @@ def validate_report(report, calls, messages):
         if cites_past:
             allowed |= past_numbers
         plain = PAST_CASE.sub("", ACCOUNT.sub("", CITE_GROUP.sub("", s)))
+        plain = TIME.sub("", ISO_DATE.sub("", WRITTEN_DATE.sub("", plain)))
         for tok in NUMBER.findall(plain):
             x = float(tok.replace(",", ""))
             if x <= 10 and float(x).is_integer():

@@ -5,15 +5,13 @@ uses only transactions before the case's cut-off, which keeps the reconstruction
 """
 from collections import defaultdict, deque
 
-import networkx as nx
-
-
 def suspicious_component(seed_accounts, suspicious_txns):
     """Suspicious transactions connected to any seed account through other suspicious transactions.
 
     suspicious_txns: pandas DataFrame with transaction_id, src_account_id, dst_account_id, timestamp.
     Simple version that builds a graph per call; use build_adjacency + component_before for many cases.
     """
+    import networkx as nx
     g = nx.Graph()
     g.add_edges_from(zip(suspicious_txns["src_account_id"], suspicious_txns["dst_account_id"]))
     accounts = set()
