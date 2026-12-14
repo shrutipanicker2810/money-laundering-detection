@@ -247,3 +247,20 @@ flags, shortlist, tool calls and messages in `aml_ml.copilot_reports`.
 - Failure modes found: the copilot repeating its report until the length limit, and inventing a `[trace_funds]` tag.
 - The queue is the 30 highest-scoring cases, not the evaluation sample; the copilot evaluation (24 cases) predates
   these changes and is not directly comparable.
+
+## Money timing after an alert
+
+`09_triage/00_explore_money_timing`, 636 validation cases that overlap a scheme (dollar-weighted).
+
+| When the bank acts | Scheme money still to come (pooled) | Median per case | Cases with nothing left |
+| --- | --- | --- | --- |
+| Real time (first flagged transaction) | 35.4% | 49.8% | 7.9% |
+| End of first alert day (daily batch) | 20.1% | 33.9% | 21.4% |
+| One day later | 8.9% | 6.8% | 34.0% |
+
+- Of the money still to come at the end of the first alert day, 12.9% moves within 6 h, 42.9% in 6-24 h,
+  28.9% in 24-48 h and 15.3% later.
+- Laundering money moves on somewhat faster than normal money: 52.8% vs 43.9% of incoming payments are followed
+  by an outgoing payment within 24 h; 73.8% vs 54.7% within 7 days.
+- Real-time timing applies to the model, which scores each transaction from earlier data only; rule alerts are
+  daily. 26.5% of the money still to come falls after the validation period (labels used for measurement only).
