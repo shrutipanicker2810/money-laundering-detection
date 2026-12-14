@@ -10,7 +10,7 @@ import re
 
 CITE_GROUP = re.compile(r"\[([^\]]+)\]")
 TXN_ID = re.compile(r"txn:\s*(-?\d+)")
-SOURCE_TAG = re.compile(r"\[(case|shape)\]")
+SOURCE_TAG = re.compile(r"\[(case|shape|trace)\]")
 ACCOUNT = re.compile(r"\b[0-9A-Fa-f]{2,}_[0-9A-Fa-f]{6,}\b")
 PAST_CASE = re.compile(r"\bhist_\d+\b")
 NUMBER = re.compile(r"(?<![\w.\-])-?\d[\d,]*(?:\.\d+)?(?![\w.])")
@@ -19,6 +19,7 @@ ISO_DATE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
 LIST_MARKER = re.compile(r"^\s*(?:[-*]|\d+[.)])\s+")
 WRITTEN_DATE = re.compile(
     r"\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{1,2},?\s+\d{4}\b", re.IGNORECASE)
+LONG_ID = re.compile(r"(?<!\d)-?\d{12,}(?!\d)")
 
 
 def _sources(sentence):
@@ -31,7 +32,7 @@ def _sources(sentence):
             m = re.fullmatch(r"txn:\s*(-?\d+)", tok)
             if m:
                 ids.append(m.group(1))
-            elif tok.lower() in ("case", "shape"):
+            elif tok.lower() in ("case", "shape", "trace"):
                 tags.add(tok.lower())
     return ids, tags, past
 
@@ -130,6 +131,8 @@ def validate_report(report, calls, messages):
     shape_numbers = set().union(*[_nums({k: v for k, v in p.items() if k != "transactions"})
                                   for p in results.get("reconstruct_case", []) if isinstance(p, dict)] or [set()])
     past_numbers = set().union(*[_nums(p) for p in results.get("similar_cases", []) if p is not None] or [set()])
+    trace_numbers = set().union(*[_nums({k: v for k, v in p.items() if k != "transactions"})
+                                  for p in results.get("trace_funds", []) if isinstance(p, dict)] or [set()])
 
     flags, factual = [], 0
     for section, s in _sentences(report):
@@ -159,8 +162,10 @@ def validate_report(report, calls, messages):
             allowed |= shape_numbers
         if cites_past:
             allowed |= past_numbers
+        if "trace" in tags:
+            allowed |= trace_numbers
         plain = PAST_CASE.sub("", ACCOUNT.sub("", CITE_GROUP.sub("", s)))
-        plain = TIME.sub("", ISO_DATE.sub("", WRITTEN_DATE.sub("", plain)))
+        plain = TIME.sub("", ISO_DATE.sub("", WRITTEN_DATE.sub("", LONG_ID.sub("", plain))))
         for tok in NUMBER.findall(plain):
             x = float(tok.replace(",", ""))
             if x <= 10 and float(x).is_integer():

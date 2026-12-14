@@ -225,3 +225,25 @@ conditions the 8 IBM pattern names with one-line descriptions and asks for at mo
   names were given) and the second used a validator with parsing bugs.
 - Validator rule: a sentence needs a citation only if it states a specific fact (account, date or time, or a number
   other than a small count).
+
+## Investigator app and review queue
+
+`apps/investigator` (Streamlit, Databricks App) shows validation cases, their evidence, a pre-generated copilot report
+with flagged sentences highlighted, the similar-cases shortlist, and a decision form writing to
+`aml_ml.investigator_decisions` (with the investigator's identity and time). The app's service principal can read
+`aml_ml` and `aml_gold` and write only the decisions table; it has no access to `aml_eval`.
+
+Reports for the top 30 validation cases by model score are generated in batch by
+`08_investigation/05_generate_case_reports` (copilot with retrieval, 1 day after the alert) and stored with their
+flags, shortlist, tool calls and messages in `aml_ml.copilot_reports`.
+
+| Queue run | Reports passing the validator |
+| --- | --- |
+| First batch | 17 / 30 |
+| Validator ignores transaction IDs in number checks; shortlist always computed | 19 / 30 |
+| `[trace]` source added; copilot told to stop after four sections; appended text cut | 27 / 30 (3 reports with 1 flag each) |
+
+- Each run generated new reports, so changes mix copilot variation with the fixes.
+- Failure modes found: the copilot repeating its report until the length limit, and inventing a `[trace_funds]` tag.
+- The queue is the 30 highest-scoring cases, not the evaluation sample; the copilot evaluation (24 cases) predates
+  these changes and is not directly comparable.
