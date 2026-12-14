@@ -335,3 +335,39 @@ both beat first-come and random; capacity has the largest effect. The static ran
   transaction-level results use test transactions only. The tail is almost 60% laundering and is not comparable.
 - Clean check on Sep 9-10 only (no validation-period transactions; 1,499 positive account-days): LightGBM 826 alerts,
   precision 84.6%, recall 46.6%; rules 94 alerts, precision 28.7%, recall 1.8%.
+
+## Final test results: investigation layer
+
+`09_triage/10_build_test_cases`, `11_build_test_scheme_cases` and `05_evaluation/12_final_test_investigation`, with the
+rules, settings and measures fixed in decision 7. Cases from the frozen runs (rules c94c1920, LightGBM 46265309);
+test cases: 1,204 main (Sep 8-10), 601 tail. Nine validation cases now extend into Sep 8 and count as test.
+
+### Scheme cases
+| | Validation | Test, main | Test, tail |
+| --- | --- | --- | --- |
+| Account cases -> scheme cases | 827 -> 320 | 1,204 -> 422 | 601 -> 95 |
+| Mixing two or more schemes | 3.1% | 3.2% | 2.1% |
+| Merged scheme cases with a non-scheme case | 30.3% | 30.5% | 2.1% |
+| Investigations of the schemes reached | 636 -> 221 (-65%) | 922 -> 275 (-70%) | 599 -> 102 (-83%) |
+| Schemes split across 2+ investigations | 86.9% -> 20.0% | 92.0% -> 18.4% | 97.7% -> 12.8% |
+
+### Scheme money still to come (pooled / median per case)
+| Moment of action | Validation | Test, main | Test, tail |
+| --- | --- | --- | --- |
+| Real time (first flagged transaction) | 35.4% / 49.8% | 16.7% / 40.1% | 16.4% / 29.3% |
+| End of first alert day | 20.1% / 33.9% | 9.4% / 25.8% | 14.6% / 15.0% |
+| One day later | 8.9% / 6.8% | 2.8% / 0.3% | 9.0% / 0.0% |
+
+Every delay cuts the stoppable money roughly in half or more; pooled dollar levels are lower on test than on
+validation because a few large schemes moved more of their money early.
+
+### Capacity simulation, test main (ceiling 1,471,682,112 USD, 174 schemes)
+| Capacity per day | Urgency v1 | Model score | First come | Random |
+| --- | --- | --- | --- | --- |
+| 20 | 68.3% (101) | 87.9% (97) | 67.1% (67) | 62.0% (71) |
+| 40 | 94.0% (123) | 96.3% (122) | 83.8% (93) | 70.4% (97) |
+| 80 | 97.5% (144) | 99.9% (143) | 86.6% (117) | 72.9% (119) |
+
+Share of the ceiling stopped (schemes with money stopped). Tail (ceiling 269,090,141 USD, 86 schemes): 94.3% for the
+model score at 20 per day; every order reaches 94.6% from 40 per day. The model-score order stops the most money;
+urgency v1 reaches slightly more schemes but less money, confirming the choice to order by model score.
