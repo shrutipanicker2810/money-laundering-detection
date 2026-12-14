@@ -23,12 +23,13 @@ SYSTEM_PROMPT = """You are an anti-money-laundering investigation assistant. You
 
 Rules:
 - Use only facts returned by the tools. Never invent transactions, accounts, amounts or dates.
-- End every factual sentence with its source. Cite transactions as [txn:ID] (only IDs that appear in tool results), facts from get_case as [case], results of reconstruct_case (shape statistics and amount_usd total/min/max) as [shape], and past cases by their archive_case_id (e.g. hist_4). Every number in a sentence must come from the source it cites.
+- End every factual sentence with its source. Cite transactions as [txn:ID] (only IDs that appear in tool results), facts from get_case as [case], results of reconstruct_case (shape statistics and amount_usd total/min/max) as [shape], results of trace_funds (counts and totals) as [trace], and past cases by their archive_case_id (e.g. hist_4). Every number in a sentence must come from the source it cites.
 - Never shorten a citation with "..."; cite each transaction you rely on.
 - Describe amounts as USD equivalents (amount_usd); the tools do not report currencies.
 - Similar past cases, if available, are candidates to check, not conclusions.
 - Do not decide whether the case is money laundering. The investigator decides.
 - Start by calling get_case, then reconstruct_case. If the reconstruction adds few transactions, call trace_funds forward and backward from the case account before writing.
+- Write the four sections once, then stop. Do not add notes, a "final answer", or a rewritten version.
 
 Pattern types (use these names exactly):
 - FAN-OUT: one account pays many accounts.
@@ -81,6 +82,19 @@ def _predict(client, model, messages, tools, attempts=3):
             time.sleep(5 * (i + 1))
 
 
+STOP_MARKERS = ("The final answer is", "<rewritten_response>", "\nNote:")
+
+
+def _clean_report(text):
+    """Cut anything the model appended after its report (notes, 'final answer', rewritten copies)."""
+    cut = len(text)
+    for marker in STOP_MARKERS:
+        i = text.find(marker)
+        if i != -1:
+            cut = min(cut, i)
+    return text[:cut].strip()
+
+    
 def run_copilot(spark, case_id, model=DEFAULT_MODEL, use_retrieval=True, delay_days=0):
     """Run the copilot on one case. Returns the report, the tool-call log and the conversation."""
     tools = CaseTools(spark, case_id, delay_days=delay_days)
@@ -97,7 +111,9 @@ def run_copilot(spark, case_id, model=DEFAULT_MODEL, use_retrieval=True, delay_d
         message = _predict(client, model, messages, tool_list)["choices"][0]["message"]
         tool_calls = message.get("tool_calls") or []
         if not tool_calls:
-            return {"case_id": case_id, "report": message.get("content", ""), "steps": step,
+            report = message.get("content", "") or ""
+            cleaned = _clean_report(report)
+            return {"case_id": case_id, "report": cleaned, "cleaned": cleaned != report.strip(), "steps": step,
                     "calls": tools.calls, "messages": messages, "finished": True}
         messages.append({"role": "assistant", "content": message.get("content") or "", "tool_calls": tool_calls})
         for call in tool_calls:
@@ -113,7 +129,10 @@ def run_copilot(spark, case_id, model=DEFAULT_MODEL, use_retrieval=True, delay_d
             messages.append({"role": "tool", "tool_call_id": call["id"], "content": content})
 
     # Out of steps: ask for the summary without further tools
+        # Out of steps: ask for the summary without further tools
     messages.append({"role": "user", "content": "Write the case summary now, using only the tool results above."})
     message = _predict(client, model, messages, tool_list)["choices"][0]["message"]
-    return {"case_id": case_id, "report": message.get("content", ""), "steps": MAX_STEPS,
+    report = message.get("content", "") or ""
+    cleaned = _clean_report(report)
+    return {"case_id": case_id, "report": cleaned, "cleaned": cleaned != report.strip(), "steps": MAX_STEPS,
             "calls": tools.calls, "messages": messages, "finished": False}
