@@ -314,3 +314,60 @@ Ceiling (every case reviewed on arrival): 1,535,629,128 USD across 162 schemes.
 Share of the ceiling stopped (schemes with money stopped). Urgency v1 does not improve on the model-score order;
 both beat first-come and random; capacity has the largest effect. The static ranking advantage of urgency v1 (77% vs
 39% of money in the top quarter) does not hold once the queue is simulated over time.
+
+## Final test results: detection
+
+`07_models/02_score_test` reproduced the validated LightGBM model exactly (best iteration 200, validation PR-AUC
+0.5876, threshold 0.5694; largest difference from the stored scores 3.5e-13) and scored the test period (run
+46265309). `05_evaluation/11_final_test_detection` evaluates both detectors under decision 7.
+
+| Detector | Period | Alerts | Precision | Recall | Evidence precision |
+| --- | --- | --- | --- | --- | --- |
+| Rules R1-R4 | main (Sep 8-10) | 140 | 30.7% | 1.8% | 4.0% |
+| LightGBM + graph | main | 1,263 | 86.0% | 46.0% | 88.2% |
+| Rules R1-R4 | tail (from Sep 11) | 48 | 100% | 5.2% | 98.4% |
+| LightGBM + graph | tail | 714 | 100% | 77.4% | 98.8% |
+
+- Model, transaction level: PR-AUC 0.5215 on the main test period (1,143 laundering of 1,014,774), 0.9837 on the tail
+  (655 of 1,108); at the threshold, precision 87.2% and recall 46.4% (main).
+- Validation to test (main): account-day precision 86.3% -> 86.0%, recall 48.9% -> 46.0%, PR-AUC 0.5876 -> 0.5215.
+- Sep 8 account-days include validation-period transactions (before 16:12) used for early stopping and the threshold;
+  transaction-level results use test transactions only. The tail is almost 60% laundering and is not comparable.
+- Clean check on Sep 9-10 only (no validation-period transactions; 1,499 positive account-days): LightGBM 826 alerts,
+  precision 84.6%, recall 46.6%; rules 94 alerts, precision 28.7%, recall 1.8%.
+
+## Final test results: investigation layer
+
+`09_triage/10_build_test_cases`, `11_build_test_scheme_cases` and `05_evaluation/12_final_test_investigation`, with the
+rules, settings and measures fixed in decision 7. Cases from the frozen runs (rules c94c1920, LightGBM 46265309);
+test cases: 1,204 main (Sep 8-10), 601 tail. Nine validation cases now extend into Sep 8 and count as test.
+
+### Scheme cases
+| | Validation | Test, main | Test, tail |
+| --- | --- | --- | --- |
+| Account cases -> scheme cases | 827 -> 320 | 1,204 -> 422 | 601 -> 95 |
+| Mixing two or more schemes | 3.1% | 3.2% | 2.1% |
+| Merged scheme cases with a non-scheme case | 30.3% | 30.5% | 2.1% |
+| Investigations of the schemes reached | 636 -> 221 (-65%) | 922 -> 275 (-70%) | 599 -> 102 (-83%) |
+| Schemes split across 2+ investigations | 86.9% -> 20.0% | 92.0% -> 18.4% | 97.7% -> 12.8% |
+
+### Scheme money still to come (pooled / median per case)
+| Moment of action | Validation | Test, main | Test, tail |
+| --- | --- | --- | --- |
+| Real time (first flagged transaction) | 35.4% / 49.8% | 16.7% / 40.1% | 16.4% / 29.3% |
+| End of first alert day | 20.1% / 33.9% | 9.4% / 25.8% | 14.6% / 15.0% |
+| One day later | 8.9% / 6.8% | 2.8% / 0.3% | 9.0% / 0.0% |
+
+Every delay cuts the stoppable money roughly in half or more. Pooled dollar levels are lower on test than on
+validation (16.7% vs 35.4% in real time); the reason was not measured. The median per case shows the same pattern.
+
+### Capacity simulation, test main (ceiling 1,471,682,112 USD, 174 schemes)
+| Capacity per day | Urgency v1 | Model score | First come | Random |
+| --- | --- | --- | --- | --- |
+| 20 | 68.3% (101) | 87.9% (97) | 67.1% (67) | 62.0% (71) |
+| 40 | 94.0% (123) | 96.3% (122) | 83.8% (93) | 70.4% (97) |
+| 80 | 97.5% (144) | 99.9% (143) | 86.6% (117) | 72.9% (119) |
+
+Share of the ceiling stopped (schemes with money stopped). Tail (ceiling 269,090,141 USD, 86 schemes): 94.3% for the
+model score at 20 per day; every order reaches 94.6% from 40 per day. The model-score order stops the most money;
+urgency v1 reaches slightly more schemes but less money, confirming the choice to order by model score.
