@@ -226,6 +226,23 @@ conditions the 8 IBM pattern names with one-line descriptions and asks for at mo
 - Validator rule: a sentence needs a citation only if it states a specific fact (account, date or time, or a number
   other than a small count).
 
+## Copilot evaluation, current version (v4)
+
+`05_evaluation/07_evaluate_copilot` re-run with the current copilot (`[trace]` source, stop rule, cleanup of appended
+text) and validator; same 24 validation cases, 1 day after the alert. Results: `aml_eval.copilot_eval_v4`.
+
+| | With retrieval | Without retrieval | Retrieval alone |
+| --- | --- | --- | --- |
+| True pattern ranked first | 33.3% (8/24) | 29.2% (7/24) | 45.8% (11/24) |
+| True pattern in top 3 | 62.5% (15/24) | 50.0% (12/24) | - |
+| Reports passing the validator | 95.8% (23/24) | 75.0% (18/24) | - |
+| Mean flags per report | 0.04 | 0.42 | - |
+
+- All 11 remaining flags are numbers not found in the cited source (1 with retrieval, 10 without).
+- These 24 cases were used to develop the copilot and validator, so this is not a held-out result.
+- Retrieval alone changed from 41.7% (v3) to 45.8%; the stored scores now include the test period, which is the
+  likely reason (not verified).
+
 ## Investigator app and review queue
 
 `apps/investigator` (Streamlit, Databricks App) shows validation cases, their evidence, a pre-generated copilot report
