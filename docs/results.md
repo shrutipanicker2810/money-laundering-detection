@@ -314,3 +314,22 @@ Ceiling (every case reviewed on arrival): 1,535,629,128 USD across 162 schemes.
 Share of the ceiling stopped (schemes with money stopped). Urgency v1 does not improve on the model-score order;
 both beat first-come and random; capacity has the largest effect. The static ranking advantage of urgency v1 (77% vs
 39% of money in the top quarter) does not hold once the queue is simulated over time.
+
+## Final test results: detection
+
+`07_models/02_score_test` reproduced the validated LightGBM model exactly (best iteration 200, validation PR-AUC
+0.5876, threshold 0.5694; largest difference from the stored scores 3.5e-13) and scored the test period (run
+46265309). `05_evaluation/11_final_test_detection` evaluates both detectors under decision 7.
+
+| Detector | Period | Alerts | Precision | Recall | Evidence precision |
+| --- | --- | --- | --- | --- | --- |
+| Rules R1-R4 | main (Sep 8-10) | 140 | 30.7% | 1.8% | 4.0% |
+| LightGBM + graph | main | 1,263 | 86.0% | 46.0% | 88.2% |
+| Rules R1-R4 | tail (from Sep 11) | 48 | 100% | 5.2% | 98.4% |
+| LightGBM + graph | tail | 714 | 100% | 77.4% | 98.8% |
+
+- Model, transaction level: PR-AUC 0.5215 on the main test period (1,143 laundering of 1,014,774), 0.9837 on the tail
+  (655 of 1,108); at the threshold, precision 87.2% and recall 46.4% (main).
+- Validation to test (main): account-day precision 86.3% -> 86.0%, recall 48.9% -> 46.0%, PR-AUC 0.5876 -> 0.5215.
+- Sep 8 account-days include validation-period transactions (before 16:12) used for early stopping and the threshold;
+  transaction-level results use test transactions only. The tail is almost 60% laundering and is not comparable.
