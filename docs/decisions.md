@@ -73,3 +73,19 @@ end time, evidence IDs and an embedded shape description), playing the role of a
 confirmed cases. It is derived from labels, so it is an exception to decision 3, under two rules:
 - the embedded description excludes the pattern type, so retrieval matches on shape, not on labels;
 - retrieval returns only cases that ended before the case being investigated, and in evaluation only training-period cases.
+
+## Decision 7: final test evaluation protocol (frozen 2026-12-14, before any test result was computed)
+
+Everything below was fixed on validation and is not changed after seeing test results.
+
+- Test period: account-days from 2022-09-08 (day-level split); transactions after 2022-09-08 16:12. Results are
+  reported for the main test period (to 2022-09-10) and the tail (after 2022-09-10) separately.
+- Detectors: rules R1-R4 with their training-period thresholds; LightGBM with graph features, trained on the training
+  split only with the validation-chosen number of trees, alert threshold 0.5694. No retraining or re-tuning on
+  validation or test data.
+- Cases: alert days at most 1 day apart, per account. Scheme cases: "all links" rule (model score >= 0.3 plus case
+  evidence). Urgency v1: equal-weight mean rank of account cases, money out, recent activity and model score.
+- Capacity simulation: 20, 40 and 80 reviews per day; orders urgency v1, model score, first come, random.
+- Measures: as on validation (account-day precision and recall, evidence precision, PR-AUC, investigations per scheme,
+  money stopped as a share of the ceiling).
+- Any result computed on test is reported, whether favorable or not.
