@@ -333,3 +333,5 @@ both beat first-come and random; capacity has the largest effect. The static ran
 - Validation to test (main): account-day precision 86.3% -> 86.0%, recall 48.9% -> 46.0%, PR-AUC 0.5876 -> 0.5215.
 - Sep 8 account-days include validation-period transactions (before 16:12) used for early stopping and the threshold;
   transaction-level results use test transactions only. The tail is almost 60% laundering and is not comparable.
+- Clean check on Sep 9-10 only (no validation-period transactions; 1,499 positive account-days): LightGBM 826 alerts,
+  precision 84.6%, recall 46.6%; rules 94 alerts, precision 28.7%, recall 1.8%.
