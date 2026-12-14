@@ -264,3 +264,21 @@ flags, shortlist, tool calls and messages in `aml_ml.copilot_reports`.
   by an outgoing payment within 24 h; 73.8% vs 54.7% within 7 days.
 - Real-time timing applies to the model, which scores each transaction from earlier data only; rule alerts are
   daily. 26.5% of the money still to come falls after the validation period (labels used for measurement only).
+
+## Scheme cases (one scheme, one case)
+
+`09_triage/01_build_scheme_cases` links validation account cases whose accounts are connected through model-flagged
+transactions or case evidence (retrospective, over the validation period); `05_evaluation/08_evaluate_scheme_cases`
+scores the result against the labelled schemes.
+
+| Linking rule | Scheme cases | Mixing 2+ schemes | Investigations of the 130 schemes | Schemes split | Non-scheme account cases inside merged scheme cases |
+| --- | --- | --- | --- | --- | --- |
+| All links (chosen) | 320 | 3.1% | 636 -> 221 (-65%) | 86.9% -> 20.0% | 153 |
+| Direct links only | 433 | 2.6% | 636 -> 329 (-48%) | 86.9% -> 40.0% | 149 |
+
+- Raising the link threshold to 0.5694 or using evidence links only gives the same 320 scheme cases as all links:
+  grouping is driven by evidence links.
+- Of the 153 non-scheme account cases inside merged scheme cases, 8.5% contain laundering; most are false alerts
+  directly connected to scheme accounts. 71 merged scheme cases match no named scheme (9.9% contain laundering) and
+  could be dismissed as clusters.
+- Scheme money visible in evidence: best single account case 36.3%, best scheme case 42.6%.
