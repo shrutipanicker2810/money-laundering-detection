@@ -282,3 +282,19 @@ scores the result against the labelled schemes.
   directly connected to scheme accounts. 71 merged scheme cases match no named scheme (9.9% contain laundering) and
   could be dismissed as clusters.
 - Scheme money visible in evidence: best single account case 36.3%, best scheme case 42.6%.
+
+## Urgency signals
+
+`09_triage/02_urgency_signals` computes, for each scheme case at the end of its first alert day, signals from the
+previous 24 hours (label-free); `05_evaluation/09_evaluate_urgency` ranks scheme cases against the scheme money still
+to come (173 of 320 scheme cases active; 1.67 billion USD in total).
+
+| Ordering | Spearman | Money captured by top 25% | Active schemes reached by top 25% (max 46.2%) |
+| --- | --- | --- | --- |
+| Urgency v1: equal-weight mean rank of account cases, money out, recent activity, model score | 0.548 | 77.2% | 43.9% |
+| Highest model score | 0.486 | 38.8% | 41.6% |
+| Random | -0.017 | 3.9% | 24.9% |
+
+- Money parked (in minus out) is negatively related to money still to come (Spearman -0.214).
+- The 5 largest scheme cases hold 85.8% of the money still to come, so dollar capture is concentrated; urgency v1 was
+  fixed in advance (equal weights) and still needs confirming on the test period.
