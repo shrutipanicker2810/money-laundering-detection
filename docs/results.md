@@ -358,8 +358,8 @@ test cases: 1,204 main (Sep 8-10), 601 tail. Nine validation cases now extend in
 | End of first alert day | 20.1% / 33.9% | 9.4% / 25.8% | 14.6% / 15.0% |
 | One day later | 8.9% / 6.8% | 2.8% / 0.3% | 9.0% / 0.0% |
 
-Every delay cuts the stoppable money roughly in half or more; pooled dollar levels are lower on test than on
-validation because a few large schemes moved more of their money early.
+Every delay cuts the stoppable money roughly in half or more. Pooled dollar levels are lower on test than on
+validation (16.7% vs 35.4% in real time); the reason was not measured. The median per case shows the same pattern.
 
 ### Capacity simulation, test main (ceiling 1,471,682,112 USD, 174 schemes)
 | Capacity per day | Urgency v1 | Model score | First come | Random |
