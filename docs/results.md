@@ -247,3 +247,70 @@ flags, shortlist, tool calls and messages in `aml_ml.copilot_reports`.
 - Failure modes found: the copilot repeating its report until the length limit, and inventing a `[trace_funds]` tag.
 - The queue is the 30 highest-scoring cases, not the evaluation sample; the copilot evaluation (24 cases) predates
   these changes and is not directly comparable.
+
+## Money timing after an alert
+
+`09_triage/00_explore_money_timing`, 636 validation cases that overlap a scheme (dollar-weighted).
+
+| When the bank acts | Scheme money still to come (pooled) | Median per case | Cases with nothing left |
+| --- | --- | --- | --- |
+| Real time (first flagged transaction) | 35.4% | 49.8% | 7.9% |
+| End of first alert day (daily batch) | 20.1% | 33.9% | 21.4% |
+| One day later | 8.9% | 6.8% | 34.0% |
+
+- Of the money still to come at the end of the first alert day, 12.9% moves within 6 h, 42.9% in 6-24 h,
+  28.9% in 24-48 h and 15.3% later.
+- Laundering money moves on somewhat faster than normal money: 52.8% vs 43.9% of incoming payments are followed
+  by an outgoing payment within 24 h; 73.8% vs 54.7% within 7 days.
+- Real-time timing applies to the model, which scores each transaction from earlier data only; rule alerts are
+  daily. 26.5% of the money still to come falls after the validation period (labels used for measurement only).
+
+## Scheme cases (one scheme, one case)
+
+`09_triage/01_build_scheme_cases` links validation account cases whose accounts are connected through model-flagged
+transactions or case evidence (retrospective, over the validation period); `05_evaluation/08_evaluate_scheme_cases`
+scores the result against the labelled schemes.
+
+| Linking rule | Scheme cases | Mixing 2+ schemes | Investigations of the 130 schemes | Schemes split | Non-scheme account cases inside merged scheme cases |
+| --- | --- | --- | --- | --- | --- |
+| All links (chosen) | 320 | 3.1% | 636 -> 221 (-65%) | 86.9% -> 20.0% | 153 |
+| Direct links only | 433 | 2.6% | 636 -> 329 (-48%) | 86.9% -> 40.0% | 149 |
+
+- Raising the link threshold to 0.5694 or using evidence links only gives the same 320 scheme cases as all links:
+  grouping is driven by evidence links.
+- Of the 153 non-scheme account cases inside merged scheme cases, 8.5% contain laundering; most are false alerts
+  directly connected to scheme accounts. 71 merged scheme cases match no named scheme (9.9% contain laundering) and
+  could be dismissed as clusters.
+- Scheme money visible in evidence: best single account case 36.3%, best scheme case 42.6%.
+
+## Urgency signals
+
+`09_triage/02_urgency_signals` computes, for each scheme case at the end of its first alert day, signals from the
+previous 24 hours (label-free); `05_evaluation/09_evaluate_urgency` ranks scheme cases against the scheme money still
+to come (173 of 320 scheme cases active; 1.67 billion USD in total).
+
+| Ordering | Spearman | Money captured by top 25% | Active schemes reached by top 25% (max 46.2%) |
+| --- | --- | --- | --- |
+| Urgency v1: equal-weight mean rank of account cases, money out, recent activity, model score | 0.548 | 77.2% | 43.9% |
+| Highest model score | 0.486 | 38.8% | 41.6% |
+| Random | -0.017 | 3.9% | 24.9% |
+
+- Money parked (in minus out) is negatively related to money still to come (Spearman -0.214).
+- The 5 largest scheme cases hold 85.8% of the money still to come, so dollar capture is concentrated; urgency v1 was
+  fixed in advance (equal weights) and still needs confirming on the test period.
+
+## Review capacity simulation
+
+`05_evaluation/10_simulate_review_capacity`: scheme cases arrive at the end of their first alert day; a team reviews
+N per day, spread evenly; a review stops the matched schemes' money that moves afterwards (each scheme counted once).
+Ceiling (every case reviewed on arrival): 1,535,629,128 USD across 162 schemes.
+
+| Capacity per day | Urgency v1 | Model score | First come | Random |
+| --- | --- | --- | --- | --- |
+| 20 | 78.0% (93) | 78.8% (93) | 75.0% (70) | 67.1% (76) |
+| 40 | 91.7% (109) | 90.6% (114) | 82.0% (94) | 79.1% (93) |
+| 80 | 99.0% (122) | 99.0% (123) | 90.3% (116) | 84.6% (117) |
+
+Share of the ceiling stopped (schemes with money stopped). Urgency v1 does not improve on the model-score order;
+both beat first-come and random; capacity has the largest effect. The static ranking advantage of urgency v1 (77% vs
+39% of money in the top quarter) does not hold once the queue is simulated over time.

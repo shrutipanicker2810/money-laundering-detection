@@ -1,7 +1,8 @@
 """AML case review: investigator interface.
 
-Shows validation cases, their evidence, the pre-generated copilot report with flagged sentences highlighted, and
-records the investigator's decision. Reads aml_ml and aml_gold through the SQL warehouse; never reads aml_eval.
+Two queues: scheme cases (linked account cases, ordered by model score, with time-sensitive context) and account
+cases. Shows evidence, pre-generated copilot reports with flagged sentences highlighted, and records decisions.
+Reads aml_ml and aml_gold through the SQL warehouse; never reads aml_eval.
 """
 import html
 import json
@@ -17,6 +18,7 @@ st.set_page_config(page_title="AML case review", layout="wide")
 cfg = Config()
 WAREHOUSE_ID = os.getenv("DATABRICKS_WAREHOUSE_ID")
 ML, GOLD = "workspace.aml_ml", "workspace.aml_gold"
+ID = re.compile(r"[0-9a-f]{16}")
 
 
 def run(q, params=None):
@@ -45,72 +47,31 @@ def highlight(report, flags):
     return out.replace("\n", "<br>")
 
 
-st.title("AML case review")
-st.caption("Validation cases built from detector alerts. Copilot reports are drafts; the investigator decides. "
-           "Labels are never shown.")
+def evidence(table, key_col, key):
+    return run(f"""
+        SELECT CAST(e.transaction_id AS STRING) AS transaction_id, e.timestamp,
+               e.src_account_id AS sender, e.dst_account_id AS receiver,
+               round(e.amount_usd, 2) AS amount_usd, e.payment_format
+        FROM {GOLD}.edges e
+        JOIN (SELECT DISTINCT CAST(tid AS BIGINT) AS tid
+              FROM {ML}.{table} LATERAL VIEW explode(evidence_txn_ids) t AS tid
+              WHERE {key_col} = :key) c
+          ON e.transaction_id = c.tid
+        ORDER BY e.timestamp""", {"key": key})
 
-cases = query(f"""
-    SELECT c.case_id, c.account_id, c.first_day, c.last_day, c.n_alerts,
-           array_join(c.detectors, ', ') AS detectors, array_join(c.rule_ids, ', ') AS rules,
-           c.n_evidence, round(c.model_max_score, 4) AS model_score,
-           r.case_id IS NOT NULL AS has_report
-    FROM {ML}.cases c
-    LEFT JOIN (SELECT DISTINCT case_id FROM {ML}.copilot_reports) r ON c.case_id = r.case_id
-    WHERE c.split = 'val'
-    ORDER BY c.model_max_score DESC NULLS LAST, c.n_alerts DESC
-""")
 
-col1, col2 = st.columns([3, 1])
-detector_filter = col1.multiselect("Detectors", ["gbt", "rules"], default=["gbt", "rules"])
-only_reported = col2.checkbox("Only cases with a report", value=True)
-shown = cases[cases["detectors"].apply(lambda d: any(x in d for x in detector_filter))]
-if only_reported:
-    shown = shown[shown["has_report"]]
-st.write(f"{len(shown):,} cases")
-st.dataframe(shown, use_container_width=True, hide_index=True)
-
-if shown.empty:
-    st.stop()
-case_id = st.selectbox("Open a case", shown["case_id"].tolist())
-if not (case_id and re.fullmatch(r"[0-9a-f]{16}", case_id)):
-    st.stop()
-
-case = shown[shown["case_id"] == case_id].iloc[0]
-st.subheader(f"Case {case_id}")
-c1, c2, c3, c4 = st.columns(4)
-c1.metric("Account", case["account_id"])
-c2.metric("Alerts", int(case["n_alerts"]))
-c3.metric("Evidence transactions", int(case["n_evidence"]))
-c4.metric("Model score", f"{case['model_score']:.4f}" if pd.notna(case["model_score"]) else "n/a")
-st.write(f"Days: {case['first_day']} to {case['last_day']} | Detectors: {case['detectors']} | Rules: {case['rules']}")
-
-evidence = query(f"""
-    SELECT CAST(e.transaction_id AS STRING) AS transaction_id, e.timestamp,
-           e.src_account_id AS sender, e.dst_account_id AS receiver,
-           round(e.amount_usd, 2) AS amount_usd, e.payment_format
-    FROM {GOLD}.edges e
-    JOIN (SELECT CAST(tid AS BIGINT) AS tid
-          FROM {ML}.cases LATERAL VIEW explode(evidence_txn_ids) t AS tid
-          WHERE case_id = '{case_id}') c
-      ON e.transaction_id = c.tid
-    ORDER BY e.timestamp
-""")
-with st.expander(f"Evidence transactions ({len(evidence)})", expanded=False):
-    st.dataframe(evidence, use_container_width=True, hide_index=True)
-
-st.markdown("### Copilot report")
-reports = run(f"SELECT * FROM {ML}.copilot_reports WHERE case_id = :cid ORDER BY generated_at DESC LIMIT 1",
-              {"cid": case_id})
-report_ts = None
-if reports is None or reports.empty:
-    st.info("No copilot report for this case yet. Reports are generated in batch for the review queue.")
-else:
+def show_report(case_id):
+    """Render the latest copilot report of an account case; return its generation time (or None)."""
+    reports = run(f"SELECT * FROM {ML}.copilot_reports WHERE case_id = :cid ORDER BY generated_at DESC LIMIT 1",
+                  {"cid": case_id})
+    if reports is None or reports.empty:
+        st.info("No copilot report for this case yet. Reports are generated in batch for the review queue.")
+        return None
     r = reports.iloc[0]
-    report_ts = str(r["generated_at"])
     flags = json.loads(r["flags_json"])
     status = "Passed the evidence check" if r["passed"] else f"{int(r['n_flags'])} flagged sentence(s), highlighted"
     st.caption(f"{status} | {int(r['factual_sentences'])} factual sentences | model {r['model']} | "
-               f"investigated {int(r['delay_days'])} day after the alert | generated {report_ts}")
+               f"investigated {int(r['delay_days'])} day after the alert | generated {r['generated_at']}")
     st.markdown(f"<div style='line-height:1.6'>{highlight(r['report'], flags)}</div>", unsafe_allow_html=True)
     similar = json.loads(r["similar_json"])
     if similar:
@@ -120,21 +81,124 @@ else:
     if flags:
         with st.expander("Validator flags"):
             st.dataframe(pd.DataFrame(flags), use_container_width=True, hide_index=True)
+    return str(r["generated_at"])
 
-st.markdown("### Decision")
-with st.form("decision"):
-    decision = st.radio("Decision", ["escalate", "dismiss", "needs more info"], horizontal=True)
-    note = st.text_area("Investigator note")
-    if st.form_submit_button("Save decision"):
-        investigator = st.context.headers.get("X-Forwarded-Email", "unknown")
-        run(f"""INSERT INTO {ML}.investigator_decisions
-                VALUES (:cid, :decision, :note, :investigator, current_timestamp(), CAST(:report_ts AS TIMESTAMP))""",
-            {"cid": case_id, "decision": decision, "note": note, "investigator": investigator,
-             "report_ts": report_ts})
-        st.success("Decision saved.")
 
-history = run(f"""SELECT decision, note, investigator, decided_at FROM {ML}.investigator_decisions
-                  WHERE case_id = :cid ORDER BY decided_at DESC""", {"cid": case_id})
+def investigator():
+    return st.context.headers.get("X-Forwarded-Email", "unknown")
+
+
+st.title("AML case review")
+st.caption("Cases built from detector alerts on the validation period. Copilot reports are drafts; the investigator "
+           "decides. Labels are never shown.")
+view = st.radio("Queue", ["Scheme cases", "Account cases"], horizontal=True)
+
+if view == "Scheme cases":
+    schemes = query(f"""
+        SELECT s.scheme_case_id, s.n_cases AS account_cases, size(s.accounts) AS accounts, s.first_day, s.last_day,
+               array_join(s.detectors, ', ') AS detectors, round(u.max_model_score, 4) AS model_score,
+               round(u.out_usd, 2) AS money_out_24h, round(u.hours_since_activity, 1) AS hours_since_activity
+        FROM {ML}.scheme_cases s JOIN {ML}.scheme_urgency u ON s.scheme_case_id = u.scheme_case_id
+        ORDER BY u.max_model_score DESC NULLS LAST, s.n_cases DESC""")
+    st.write(f"{len(schemes):,} scheme cases, highest model score first")
+    st.dataframe(schemes, use_container_width=True, hide_index=True)
+
+    sid = st.selectbox("Open a scheme case", schemes["scheme_case_id"].tolist())
+    if not (sid and ID.fullmatch(sid)):
+        st.stop()
+    s = schemes[schemes["scheme_case_id"] == sid].iloc[0]
+    st.subheader(f"Scheme case {sid}")
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("Account cases", int(s["account_cases"]))
+    c2.metric("Accounts", int(s["accounts"]))
+    c3.metric("Model score", f"{s['model_score']:.4f}" if pd.notna(s["model_score"]) else "n/a")
+    c4.metric("Hours since last activity", s["hours_since_activity"])
+    st.write(f"Days: {s['first_day']} to {s['last_day']} | Detectors: {s['detectors']} | "
+             f"Money sent out in the last 24 hours: {s['money_out_24h']:,.2f} USD")
+
+    members = run(f"""
+        SELECT c.case_id, c.account_id, c.n_alerts, round(c.model_max_score, 4) AS model_score,
+               r.case_id IS NOT NULL AS has_report
+        FROM {ML}.cases c
+        JOIN (SELECT explode(case_ids) AS case_id FROM {ML}.scheme_cases WHERE scheme_case_id = :sid) m
+          ON c.case_id = m.case_id
+        LEFT JOIN (SELECT DISTINCT case_id FROM {ML}.copilot_reports) r ON c.case_id = r.case_id
+        ORDER BY c.model_max_score DESC NULLS LAST""", {"sid": sid})
+    st.markdown("**Linked account cases**")
+    st.dataframe(members, use_container_width=True, hide_index=True)
+    ev = evidence("scheme_cases", "scheme_case_id", sid)
+    with st.expander(f"All evidence transactions ({len(ev)})"):
+        st.dataframe(ev, use_container_width=True, hide_index=True)
+
+    st.markdown("### Copilot report")
+    reported = members.loc[members["has_report"], "case_id"].tolist()
+    if reported:
+        show_report(st.selectbox("Report for account case", reported))
+    else:
+        st.info("None of this scheme case's account cases has a copilot report yet.")
+
+    st.markdown("### Decision for the whole scheme case")
+    with st.form("scheme_decision"):
+        decision = st.radio("Decision", ["escalate", "dismiss", "needs more info"], horizontal=True)
+        note = st.text_area("Investigator note")
+        if st.form_submit_button("Save decision"):
+            run(f"INSERT INTO {ML}.scheme_decisions VALUES (:sid, :decision, :note, :who, current_timestamp())",
+                {"sid": sid, "decision": decision, "note": note, "who": investigator()})
+            st.success("Decision saved.")
+    history = run(f"""SELECT decision, note, investigator, decided_at FROM {ML}.scheme_decisions
+                      WHERE scheme_case_id = :sid ORDER BY decided_at DESC""", {"sid": sid})
+
+else:
+    cases = query(f"""
+        SELECT c.case_id, c.account_id, c.first_day, c.last_day, c.n_alerts,
+               array_join(c.detectors, ', ') AS detectors, array_join(c.rule_ids, ', ') AS rules,
+               c.n_evidence, round(c.model_max_score, 4) AS model_score, r.case_id IS NOT NULL AS has_report
+        FROM {ML}.cases c
+        LEFT JOIN (SELECT DISTINCT case_id FROM {ML}.copilot_reports) r ON c.case_id = r.case_id
+        WHERE c.split = 'val'
+        ORDER BY c.model_max_score DESC NULLS LAST, c.n_alerts DESC""")
+    col1, col2 = st.columns([3, 1])
+    detector_filter = col1.multiselect("Detectors", ["gbt", "rules"], default=["gbt", "rules"])
+    only_reported = col2.checkbox("Only cases with a report", value=True)
+    shown = cases[cases["detectors"].apply(lambda d: any(x in d for x in detector_filter))]
+    if only_reported:
+        shown = shown[shown["has_report"]]
+    st.write(f"{len(shown):,} cases")
+    st.dataframe(shown, use_container_width=True, hide_index=True)
+    if shown.empty:
+        st.stop()
+
+    cid = st.selectbox("Open a case", shown["case_id"].tolist())
+    if not (cid and ID.fullmatch(cid)):
+        st.stop()
+    case = shown[shown["case_id"] == cid].iloc[0]
+    st.subheader(f"Case {cid}")
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("Account", case["account_id"])
+    c2.metric("Alerts", int(case["n_alerts"]))
+    c3.metric("Evidence transactions", int(case["n_evidence"]))
+    c4.metric("Model score", f"{case['model_score']:.4f}" if pd.notna(case["model_score"]) else "n/a")
+    st.write(f"Days: {case['first_day']} to {case['last_day']} | Detectors: {case['detectors']} | "
+             f"Rules: {case['rules']}")
+    ev = evidence("cases", "case_id", cid)
+    with st.expander(f"Evidence transactions ({len(ev)})"):
+        st.dataframe(ev, use_container_width=True, hide_index=True)
+
+    st.markdown("### Copilot report")
+    report_ts = show_report(cid)
+
+    st.markdown("### Decision")
+    with st.form("decision"):
+        decision = st.radio("Decision", ["escalate", "dismiss", "needs more info"], horizontal=True)
+        note = st.text_area("Investigator note")
+        if st.form_submit_button("Save decision"):
+            run(f"""INSERT INTO {ML}.investigator_decisions
+                    VALUES (:cid, :decision, :note, :who, current_timestamp(), CAST(:report_ts AS TIMESTAMP))""",
+                {"cid": cid, "decision": decision, "note": note, "who": investigator(), "report_ts": report_ts})
+            st.success("Decision saved.")
+    history = run(f"""SELECT decision, note, investigator, decided_at FROM {ML}.investigator_decisions
+                      WHERE case_id = :cid ORDER BY decided_at DESC""", {"cid": cid})
+
 if history is not None and not history.empty:
     st.markdown("**Decision history**")
     st.dataframe(history, use_container_width=True, hide_index=True)
