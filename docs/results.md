@@ -298,3 +298,19 @@ to come (173 of 320 scheme cases active; 1.67 billion USD in total).
 - Money parked (in minus out) is negatively related to money still to come (Spearman -0.214).
 - The 5 largest scheme cases hold 85.8% of the money still to come, so dollar capture is concentrated; urgency v1 was
   fixed in advance (equal weights) and still needs confirming on the test period.
+
+## Review capacity simulation
+
+`05_evaluation/10_simulate_review_capacity`: scheme cases arrive at the end of their first alert day; a team reviews
+N per day, spread evenly; a review stops the matched schemes' money that moves afterwards (each scheme counted once).
+Ceiling (every case reviewed on arrival): 1,535,629,128 USD across 162 schemes.
+
+| Capacity per day | Urgency v1 | Model score | First come | Random |
+| --- | --- | --- | --- | --- |
+| 20 | 78.0% (93) | 78.8% (93) | 75.0% (70) | 67.1% (76) |
+| 40 | 91.7% (109) | 90.6% (114) | 82.0% (94) | 79.1% (93) |
+| 80 | 99.0% (122) | 99.0% (123) | 90.3% (116) | 84.6% (117) |
+
+Share of the ceiling stopped (schemes with money stopped). Urgency v1 does not improve on the model-score order;
+both beat first-come and random; capacity has the largest effect. The static ranking advantage of urgency v1 (77% vs
+39% of money in the top quarter) does not hold once the queue is simulated over time.
