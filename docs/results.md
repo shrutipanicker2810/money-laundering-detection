@@ -388,3 +388,29 @@ validation (16.7% vs 35.4% in real time); the reason was not measured. The media
 Share of the ceiling stopped (schemes with money stopped). Tail (ceiling 269,090,141 USD, 86 schemes): 94.3% for the
 model score at 20 per day; every order reaches 94.6% from 40 per day. The model-score order stops the most money;
 urgency v1 reaches slightly more schemes but less money, confirming the choice to order by model score.
+
+## GNN experiments (validation only)
+
+`07_models/03_gnn_feasibility`. Same rows and 31 features as LightGBM: 1,985,711 transactions (train 970,109 from
+Sep 4, validation 1,015,602), 259,345 accounts, 64 edge features after encoding. Serverless CPU (4 cores).
+
+**Feasibility.** About 4.8 seconds per training epoch with two rounds of message passing; peak memory about 5.0 GB.
+
+| Model | Validation PR-AUC |
+| --- | --- |
+| GNN, 2 rounds of message passing (800 epochs) | about 0.43 (plateau from epoch 350; best reading 0.461) |
+| GNN, 1 round (400 epochs) | best 0.542 (epoch 300) |
+| Same network without message passing (600 epochs) | best 0.569 (epoch 300) |
+| GNN, 1 round + dropout 0.3, whole validation graph | best 0.610 (epoch 275) |
+| Same GNN, scored point-in-time (hourly) | 0.556 |
+| Same GNN, scored with the training graph only | 0.537 |
+| LightGBM, 31 features (for reference) | 0.588 |
+
+- Two rounds of message passing overfit: training loss kept falling while validation PR-AUC fell. One round, and
+  then dropout on the account representations, reduced this.
+- The whole-graph score uses transactions that happen after the one being scored. Scored point-in-time, the GNN is
+  below both LightGBM and the network without message passing.
+- For the 2-round GNN, scoring with the training graph only roughly halved PR-AUC (0.236 vs 0.458 at epoch 400),
+  so the model depends on current-period context.
+- Single seed; best checkpoints selected on validation. Repeated runs varied by under 0.01 (CPU non-determinism).
+- The GNN was trained on the whole training graph; point-in-time training was not tested. Not scored on test.

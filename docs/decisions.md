@@ -89,3 +89,24 @@ Everything below was fixed on validation and is not changed after seeing test re
 - Measures: as on validation (account-day precision and recall, evidence precision, PR-AUC, investigations per scheme,
   money stopped as a share of the ceiling).
 - Any result computed on test is reported, whether favorable or not.
+
+## Decision 8: GNN detector evaluated on validation, not adopted
+
+**Context.** The original plan compared three detectors: rules, LightGBM and a GNN. The GNN was descoped in favour of
+the investigation layer, then revisited once that work was complete.
+
+**What was done.** `07_models/03_gnn_feasibility`: a GraphSAGE-style edge classifier in plain PyTorch (accounts as
+nodes, transactions as edges, messages from incoming and outgoing money), on the same rows and 31 features as
+LightGBM (train from Sep 4, validation). Full-batch training on serverless CPU; class weighting (pos_weight 28.7,
+the square root of the class ratio), Adam (learning rate 0.003), gradient clipping, seed 42. Rule set in advance:
+the GNN is adopted only if it beats the same network without message passing on validation.
+
+**Result.** With one round of message passing and dropout on the account representations, the GNN reached 0.610
+validation PR-AUC when scored on the whole validation graph, which includes later transactions. Scored point-in-time
+(each hour's transactions using only earlier transactions), it reached 0.556, below the same network without message
+passing (0.569) and LightGBM (0.588).
+
+**Decision.** The GNN is not adopted, and it is not scored on test. LightGBM with graph features remains the detector.
+
+**Not tested.** Point-in-time training (the GNN was trained on the whole training graph and only scored
+point-in-time); more than one seed; architectures adapted for AML from published work.
