@@ -414,3 +414,34 @@ Sep 4, validation 1,015,602), 259,345 accounts, 64 edge features after encoding.
   so the model depends on current-period context.
 - Single seed; best checkpoints selected on validation. Repeated runs varied by under 0.01 (CPU non-determinism).
 - The GNN was trained on the whole training graph; point-in-time training was not tested. Not scored on test.
+
+## Point-in-time queue (validation)
+
+`05_evaluation/14_pit_queue_validation`. The queue is rebuilt every midnight from what is known by then: account
+cases whose first alert day has ended, and links (score >= 0.3, and evidence of known cases) from before midnight.
+Each connected group of known, unreviewed cases is one item; cases joining a group after its review form a new item.
+A review stops money only of schemes matched by evidence known that day; the ceiling acts on each scheme when it
+first becomes visible. Urgency v1 is not evaluated.
+
+| | Retrospective | Point-in-time |
+| --- | --- | --- |
+| Ceiling (162 schemes) | 1,535,629,128 USD | 835,984,968 USD (-46%) |
+| Investigations of the 130 schemes reached | 636 -> 221 (-65%) | 636 -> 305 (-52%) |
+| Schemes split across 2+ investigations | 86.9% -> 20.0% | 86.9% -> 63.8% |
+| Mixing 2+ schemes | 3.1% | 2.2% |
+
+Share of the point-in-time ceiling stopped:
+
+| Capacity per day | Model score, case-ID ties | Model score (2 decimals), oldest first | First come | Random (100 seeds) |
+| --- | --- | --- | --- | --- |
+| 20 | 44.5% | 55.2% | 52.8% | 45.5% (35.9-66.6) |
+| 40 | 71.5% | 72.8% | 65.8% | 55.8% (43.5-79.2) |
+| 80 | 92.8% | 82.1% | 79.4% | 67.2% (45.3-87.4) |
+
+- Model scores saturate: from Sep 6, the top 20 items in the queue all score 1.0000, so ordering by score alone is
+  decided by case IDs. 213 of the 320 retrospective validation scheme cases also score >= 0.99, so the recorded
+  model-score results (validation and test) were largely decided by ID order among ties.
+- Rounding the score to 2 decimals and serving the oldest item first was chosen as the single fix, and frozen for
+  test (decision 9). The case-ID order is arbitrary; its 92.8% at 80 per day is above the random range.
+- Hindsight accounted for 46% of the retrospective ceiling. Consolidation remains (-52%), with cases joining after a
+  review counted as new investigations (a lower bound).

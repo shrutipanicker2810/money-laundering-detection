@@ -110,3 +110,30 @@ passing (0.569) and LightGBM (0.588).
 
 **Not tested.** Point-in-time training (the GNN was trained on the whole training graph and only scored
 point-in-time); more than one seed; architectures adapted for AML from published work.
+
+## Decision 9: point-in-time queue for the final test
+
+**Context.** The retrospective scheme cases and review queue used hindsight: scheme cases contained account cases
+that had not yet arrived, their scores and urgency signals covered those cases, and a review "stopped" schemes only
+matched by later alerts. Model scores also saturate, so ordering by score alone was decided by IDs. On validation
+(`05_evaluation/14_pit_queue_validation`), a point-in-time queue lowered the ceiling by 46% and consolidation from
+-65% to -52%.
+
+**Protocol, fixed before the test period is scored:**
+- The queue is rebuilt every midnight. Known cases: account cases whose first alert day has ended. Known links:
+  transactions scored >= 0.3 (run 1a11770e, which also holds the frozen model's test-period scores) and evidence
+  transactions of known cases, from before midnight. Each connected group of known, unreviewed cases is one item;
+  cases joining a group after its review form a new item.
+- Orders: model score rounded to 2 decimals, then oldest first (the proposed order); first come; random (100 seeds).
+  Urgency v1 is not evaluated.
+- Capacity: 20, 40 and 80 reviews per day, spread evenly, for 7 days from each period's first decision day. Main
+  period and tail are evaluated separately.
+- Outcome: a review stops the money, moving after it, of schemes matched by evidence known that day. Ceiling: each
+  scheme acted on when it first becomes visible.
+- Measures: share of the ceiling stopped, USD stopped and schemes with money stopped; consolidation (investigations of
+  the schemes reached when every item is reviewed the day it appears) and mixing; 95% intervals from 1,000 resamples
+  of schemes, and paired differences between orders.
+- Primary comparison: rounded model score minus first come, at 20 reviews per day, main period.
+- Run once; results are reported as they come. The retrospective test results stay recorded as an upper bound.
+
+**Note.** The frozen model's alerts run is 46265309; its transaction scores are stored under run 1a11770e.
