@@ -121,6 +121,22 @@ Sep 6 validation account-days include training-period transactions. Sep 7 has no
 figures above are therefore not materially inflated. The threshold was chosen on validation; final test
 scoring will use it fixed.
 
+## Graph tool: find_cycles
+
+`05_evaluation/02_evaluate_find_cycles`: for each of the 44 CYCLE attempts in train and val, start at the
+sender of the attempt's first transaction, set as_of one minute after the attempt ends (max 12 hops), and check
+whether a found cycle covers the attempt.
+
+| Check | Recovered |
+| --- | --- |
+| Same accounts as the attempt | 37 / 44 (84%) |
+| Exactly the attempt's transactions | 22 / 44 (50%) |
+
+- 4 of the 7 misses have hops that are not strictly later than the previous hop, so they are excluded by
+  the point-in-time rule.
+- Exact paths are ambiguous when accounts trade back and forth: several sets of payments form the same loop.
+- This measures reconstruction from a known starting account, not detection. Rules R1-R4 cover 0% of cycle attempts.
+
 ## Retrieval of similar past cases (ideal query)
 
 `05_evaluation/03_evaluate_retrieval`: each of the 76 validation attempts queries the 199 training archive cases
@@ -240,8 +256,8 @@ text) and validator; same 24 validation cases, 1 day after the alert. Results: `
 
 - All 11 remaining flags are numbers not found in the cited source (1 with retrieval, 10 without).
 - These 24 cases were used to develop the copilot and validator, so this is not a held-out result.
-- Retrieval alone changed from 41.7% (v3) to 45.8%; the stored scores now include the test period, which is the
-  likely reason (not verified).
+- Retrieval alone changed from 41.7% (v3) to 45.8%. The stored scores (run 1a11770e) now include the test period,
+  confirmed by a check of `aml_ml.transaction_scores`; that this explains the change is likely but not verified.
 
 ## Investigator app and review queue
 
@@ -332,6 +348,8 @@ Share of the ceiling stopped (schemes with money stopped). Urgency v1 does not i
 both beat first-come and random; capacity has the largest effect. The static ranking advantage of urgency v1 (77% vs
 39% of money in the top quarter) does not hold once the queue is simulated over time.
 
+**Superseded:** these results use hindsight and ID-ordered ties among saturated scores; see "Point-in-time queue (validation)".
+
 ## Final test results: detection
 
 `07_models/02_score_test` reproduced the validated LightGBM model exactly (best iteration 200, validation PR-AUC
@@ -378,6 +396,8 @@ test cases: 1,204 main (Sep 8-10), 601 tail. Nine validation cases now extend in
 Every delay cuts the stoppable money roughly in half or more. Pooled dollar levels are lower on test than on
 validation (16.7% vs 35.4% in real time); the reason was not measured. The median per case shows the same pattern.
 
+**Corrected:** counted per scheme, the first delay cuts the money still to come by about a third, not in half; see "Confidence intervals for the final test results".
+
 ### Capacity simulation, test main (ceiling 1,471,682,112 USD, 174 schemes)
 | Capacity per day | Urgency v1 | Model score | First come | Random |
 | --- | --- | --- | --- | --- |
@@ -388,6 +408,8 @@ validation (16.7% vs 35.4% in real time); the reason was not measured. The media
 Share of the ceiling stopped (schemes with money stopped). Tail (ceiling 269,090,141 USD, 86 schemes): 94.3% for the
 model score at 20 per day; every order reaches 94.6% from 40 per day. The model-score order stops the most money;
 urgency v1 reaches slightly more schemes but less money, confirming the choice to order by model score.
+
+**Superseded:** point-in-time, no order beats random and the model score adds nothing over first come at 20 per day; see "Final test: point-in-time queue (decision 9)".
 
 ## GNN experiments (validation only)
 
@@ -414,6 +436,50 @@ Sep 4, validation 1,015,602), 259,345 accounts, 64 edge features after encoding.
   so the model depends on current-period context.
 - Single seed; best checkpoints selected on validation. Repeated runs varied by under 0.01 (CPU non-determinism).
 - The GNN was trained on the whole training graph; point-in-time training was not tested. Not scored on test.
+
+## Confidence intervals for the final test results
+
+`05_evaluation/13_test_confidence_intervals`: re-analysis of `12_final_test_investigation`; schemes resampled with
+replacement 1,000 times; 95% percentile intervals; the random order is run with 100 seeds. The point estimates
+reproduce the recorded results. Queue schedules and scheme cases are held fixed.
+
+### Scheme cases
+| | Test, main | Test, tail |
+| --- | --- | --- |
+| Investigations saved | 70.2% [66.9, 73.4] (922 -> 275) | 83.0% [79.1, 85.7] (599 -> 102) |
+| Mixing 2+ schemes | 3.2% [1.5, 5.2] | 2.1% [0.0, 5.3] |
+
+### Money still to come
+| Period | Moment of action | Pooled per case | Median per case | Pooled per scheme |
+| --- | --- | --- | --- | --- |
+| Main | Real time | 16.7% [6.9, 35.5] | 40.1% [31.6, 48.7] | 37.5% [18.8, 70.7] |
+| Main | End of first alert day | 9.4% [4.0, 20.1] | 25.8% [15.9, 33.2] | 26.1% [11.0, 59.0] |
+| Main | One day later | 2.8% [1.0, 6.8] | 0.3% [0.0, 8.7] | 9.7% [3.5, 23.3] |
+| Tail | Real time | 16.4% [5.7, 35.9] | 29.3% [23.8, 35.3] | 15.6% [4.7, 52.5] |
+| Tail | End of first alert day | 14.6% [4.5, 31.4] | 15.0% [5.4, 22.3] | 14.6% [4.2, 52.1] |
+| Tail | One day later | 9.0% [2.9, 18.5] | 0.0% [0.0, 0.2] | 11.7% [1.9, 44.7] |
+
+### Capacity simulation, test main (share of the ceiling stopped)
+| Capacity per day | Model score | Urgency v1 | First come | Random (100 seeds) |
+| --- | --- | --- | --- | --- |
+| 20 | 87.9% [65.1, 97.1] | 68.3% [19.9, 91.1] | 67.1% [20.1, 90.6] | 68.9% [16.5, 92.3] |
+| 40 | 96.3% [88.9, 99.6] | 94.0% [78.2, 99.3] | 83.8% [48.2, 97.4] | 78.0% [32.6, 98.0] |
+| 80 | 99.9% [99.7, 100.0] | 97.5% [90.8, 100.0] | 86.6% [53.0, 98.6] | 85.2% [45.9, 99.3] |
+
+Paired differences (main): model score minus first come +20.8 points [+3.2, +56.3] at 20 per day, +12.5 [+1.4, +42.9]
+at 40, +13.3 [+1.2, +46.9] at 80. Model score minus urgency v1 +19.6 [+3.2, +52.8] at 20; not clearly different at 40
+and 80. Urgency v1 minus first come: not clearly different at 20; positive at 40 and 80. First come minus random: not
+clearly different at any capacity. Tail: no order clearly different from another.
+
+- Consolidation is robust.
+- The recorded pooled measure counts a scheme once per account case. Counting each scheme once, 37.5% of scheme
+  money is still to come in real time (main). Money still to come falls with every delay on every measure; per
+  scheme, the first delay cuts it by about a third, not in half.
+- The model-score order stops more money than first come at every capacity; the size of the gain is uncertain.
+- The recorded random result (62.0%) was a single low draw (seed 42); over 100 seeds random averages 68.9%, and first
+  come is not clearly better than random.
+- The queue orders still use scores computed over whole retrospective scheme cases (hindsight); superseded by the
+  point-in-time queue (decision 9).
 
 ## Point-in-time queue (validation)
 
