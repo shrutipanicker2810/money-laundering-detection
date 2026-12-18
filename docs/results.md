@@ -377,6 +377,8 @@ both beat first-come and random; capacity has the largest effect. The static ran
 rules, settings and measures fixed in decision 7. Cases from the frozen runs (rules c94c1920, LightGBM 46265309);
 test cases: 1,204 main (Sep 8-10), 601 tail. Nine validation cases now extend into Sep 8 and count as test.
 
+**Corrected:** 83 test cases begin before Sep 8; nine is the net change in the validation count. See "Robustness checks on the final test results".
+
 ### Scheme cases
 | | Validation | Test, main | Test, tail |
 | --- | --- | --- | --- |
@@ -545,3 +547,42 @@ Share of the point-in-time ceiling stopped:
 - Tail ceiling: 268,843,950 USD over 86 schemes (retrospective: 269,090,141).
 - The retrospective queue results (model score 87.9% at 20 per day) are superseded: they combined hindsight with
   ID-ordered ties among saturated scores.
+
+## Robustness checks on the final test results
+
+`05_evaluation/16_test_robustness_checks`: read-only checks on the frozen test outputs. Notebook 12's recorded tables
+reproduce, and the rebuilt positive account-days match the recorded ones (main 2,359, tail 922).
+
+### Laundering never reached (test)
+| Period | Laundering USD | Named schemes active | Reached (any evidence) | USD in reached schemes | USD in schemes never reached | USD outside named schemes |
+| --- | --- | --- | --- | --- | --- | --- |
+| Main | 507,293,262 | 183 | 146 | 85.5% | 0.8% | 13.7% |
+| Tail | 225,067,032 | 109 | 85 | 99.9% | 0.1% | 0.0% |
+
+Counting only the main scheme of each case: 143 reached in the main period (85.4% of laundering USD).
+
+### Stricter account-day definitions (test, main)
+| Positive account-day | Positives | LightGBM precision / recall | Rules precision / recall |
+| --- | --- | --- | --- |
+| Any laundering transaction (recorded) | 2,359 | 86.0% / 46.0% | 30.7% / 1.8% |
+| Laundering >= 10% of its transactions | 2,115 | 77.8% / 46.4% | 29.3% / 1.9% |
+| Laundering >= 50% of its transactions | 1,011 | 38.5% / 48.1% | 16.4% / 2.3% |
+| 2+ laundering transactions | 281 | 16.9% / 76.2% | 27.9% / 13.9% |
+
+Tail: LightGBM precision 100% / 100% / 98.5% / 22.4% under the same four definitions; rules 100% throughout.
+- Definitions fixed before running. About 1 in 10 of the model's correct alerts is an account-day where laundering is
+  under 10% of its transactions; at the 50% bar, precision falls to 38.5%. The model's lead over the rules holds.
+- Only 281 of 2,359 positive account-days have more than one laundering transaction.
+
+### Boundary cases
+83 test cases (77 main, 6 tail) begin before Sep 8; 78 overlap a scheme. The earlier note of "nine validation cases"
+was the net change in the validation count (827 -> 818), not the number of cases crossing the boundary.
+
+| Period | Cases | Investigations (retrospective) | Real time, pooled / median | End of first alert day | One day later |
+| --- | --- | --- | --- | --- | --- |
+| Main | All (recorded) | 922 -> 275 (-70.2%) | 16.7% / 40.1% | 9.4% / 25.8% | 2.8% / 0.3% |
+| Main | Without the 83 | 850 -> 271 (-68.1%) | 15.8% / 36.5% | 9.0% / 23.5% | 2.8% / 0.2% |
+| Tail | All (recorded) | 599 -> 102 (-83.0%) | 16.4% / 29.3% | 14.6% / 15.0% | 9.0% / 0.0% |
+| Tail | Without the 6 | 593 -> 102 (-82.8%) | 15.9% / 28.8% | 14.0% / 15.0% | 8.3% / 0.0% |
+
+The boundary cases change the results only slightly; the point-in-time queue was not rerun without them.
