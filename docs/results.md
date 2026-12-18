@@ -445,3 +445,37 @@ Share of the point-in-time ceiling stopped:
   test (decision 9). The case-ID order is arbitrary; its 92.8% at 80 per day is above the random range.
 - Hindsight accounted for 46% of the retrospective ceiling. Consolidation remains (-52%), with cases joining after a
   review counted as new investigations (a lower bound).
+
+## Final test: point-in-time queue (decision 9)
+
+`05_evaluation/15_pit_queue_test`, run once as fixed in decision 9; 95% intervals from 1,000 resamples of schemes.
+
+| Test, main | Retrospective (recorded) | Point-in-time |
+| --- | --- | --- |
+| Investigations of the 163 schemes reached | 922 -> 275 (-70.2%) | 922 -> 443 (-52.0% [48.5, 55.2]) |
+| Schemes split across 2+ investigations | 92.0% -> 18.4% | 92.0% -> 69.3% |
+| Mixing 2+ schemes | 3.2% | 2.3% [1.0, 3.9] |
+| Ceiling (174 schemes) | 1,471,682,112 USD | 778,127,009 USD (-47%) |
+
+Share of the point-in-time ceiling stopped:
+
+| Period | Capacity per day | Rounded model score, oldest first | First come | Random (100 seeds) |
+| --- | --- | --- | --- | --- |
+| Main | 20 | 29.6% [8.7, 60.8] | 29.5% [8.7, 60.8] | 32.7% [7.1, 73.9] |
+| Main | 40 | 38.3% [12.6, 74.5] | 43.8% [16.4, 79.9] | 51.5% [18.7, 87.4] |
+| Main | 80 | 47.4% [20.6, 84.1] | 41.7% [14.8, 78.0] | 64.1% [28.1, 95.4] |
+| Tail | 20 | 68.7% [19.7, 98.8] | 68.7% [19.6, 98.8] | 72.6% [20.4, 98.7] |
+| Tail | 40 | 90.9% [63.0, 99.8] | 90.9% [63.0, 99.8] | 78.3% [27.3, 99.7] |
+| Tail | 80 | 91.0% [63.1, 99.8] | 91.0% [63.1, 99.8] | 90.2% [63.4, 99.8] |
+
+- Primary comparison (rounded model score minus first come, 20 per day, main): +0.000 [-0.000, +0.000]. Most scores
+  round to 1.00, so the two orders nearly coincide.
+- No order is clearly better than random at any capacity or period. The only clear difference: rounded score minus
+  first come at 80 per day, main, +5.7 points [+0.1, +20.7].
+- Random scores highest at 40 and 80 per day (main), not clearly. One possible reason, not tested: oldest-first
+  serves cases whose schemes have mostly finished moving money.
+- Tail: the 7-day window (Sep 6-12) covers 253 of 601 tail cases, so the tail consolidation (599 -> 134, -77.6%)
+  counts only cases inside the window and is not valid; the tail capacity results cover the same window.
+- Tail ceiling: 268,843,950 USD over 86 schemes (retrospective: 269,090,141).
+- The retrospective queue results (model score 87.9% at 20 per day) are superseded: they combined hindsight with
+  ID-ordered ties among saturated scores.
