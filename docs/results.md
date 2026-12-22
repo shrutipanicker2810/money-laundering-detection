@@ -36,6 +36,9 @@ from the notebooks in `notebooks/05_evaluation`.
   0.468, still well above transaction features alone.
 - GNN (validation): 0.610 PR-AUC when it could see later transactions, 0.556 point-in-time; the same network without
   message passing 0.569. Not adopted (decision 8).
+- Pattern features (validation): adding point-in-time cycle and two-step path counts raised PR-AUC in every one of
+  four seeds, by +0.009 to +0.027 (mean 0.595 -> 0.611); cycle recall 63% -> 82% in one run. Not yet tested on
+  held-out data.
 
 ## Investigation layer (test, main period; 95% intervals over schemes)
 
