@@ -15,17 +15,18 @@ from the notebooks in `notebooks/05_evaluation`.
 | Do scheme cases reduce duplicate work? | Yes: 52% fewer investigations of the same schemes (test, point-in-time). |
 | Does ordering the queue by model score help? | No: point-in-time, no order beats random. |
 | Can past cases identify the pattern from an alert? | Barely: 10.8% from alert evidence vs 82.9% from the complete scheme. |
-| Does the LLM copilot help? | Its reports are grounded (95.8%), but retrieval ranks patterns better (45.8% vs 33.3%). |
+| Does the LLM copilot help? | Its reports are grounded (95.8%); retrieval ranks patterns better in this sample (45.8% vs 33.3%), but the difference is not statistically clear on 24 cases. |
 
 ## Detection (test)
 
 | Main period (Sep 8-10) | Rules R1-R4 | LightGBM + graph features |
 | --- | --- | --- |
-| Account-day precision / recall | 30.7% / 1.8% | 86.0% / 46.0% |
+| Account-day precision / recall [95% CI] | 30.7% [21.6, 40.0] / 1.8% [1.2, 2.6] | 86.0% [84.1, 88.0] / 46.0% [43.8, 48.4] |
 | Sep 9-10 only (no overlap with validation) | 28.7% / 1.8% | 84.6% / 46.6% |
 | Positive = laundering >= 10% of the account-day | 29.3% / 1.9% | 77.8% / 46.4% |
 | Positive = laundering >= 50% of the account-day | 16.4% / 2.3% | 38.5% / 48.1% |
-| Transaction PR-AUC | - | 0.5215 |
+| Transaction PR-AUC [95% CI] | - | 0.522 [0.494, 0.551] |
+| Transaction F1 at the frozen threshold [95% CI] | - | 60.5% [57.8, 63.4] |
 
 - Validation to test: precision 86.3% -> 86.0%, recall 48.9% -> 46.0%; PR-AUC 0.588 -> 0.5215.
 - Tail (from Sep 11, almost 60% laundering, not comparable): LightGBM 100% precision, 77.4% recall; rules 100%, 5.2%.
@@ -84,15 +85,17 @@ from the notebooks in `notebooks/05_evaluation`.
   top 1, complete schemes).
 - Cycle finding (`find_cycles`): recovers the accounts of 37 of 44 cycle attempts (84%); rules cover 0% of cycles.
 
-## Copilot (24 development cases, not held out)
+## Copilot (24 development cases, not held out; 95% intervals over cases)
 
 | | With retrieval | Without retrieval | Retrieval alone |
 | --- | --- | --- | --- |
-| True pattern ranked first | 33.3% | 29.2% | 45.8% |
+| True pattern ranked first | 33.3% [16.7, 50.0] | 29.2% [12.5, 45.8] | 45.8% [29.1, 62.5] |
 | True pattern in top 3 | 62.5% | 50.0% | - |
-| Reports passing the evidence check | 95.8% | 75.0% | - |
+| Reports passing the evidence check | 95.8% [87.5, 100] | 75.0% [58.3, 91.7] | - |
 
-Version 3 to version 4: reports passing the evidence check 62.5% -> 95.8% (with retrieval).
+- No difference is statistically clear: copilot with retrieval minus retrieval alone (top 1) -12.5 points
+  [-29.2, +4.2]; with minus without retrieval (top 1) +4.2 [0.0, +12.5]; (evidence check) +20.8 [0.0, +41.7].
+- Version 3 to version 4: reports passing the evidence check 62.5% -> 95.8% (with retrieval).
 
 ## Superseded results
 
