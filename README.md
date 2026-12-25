@@ -28,6 +28,9 @@ Run the notebooks in this order (all under `notebooks/`). Later notebooks read t
    then `05_evaluation/11_final_test_detection` and `12_final_test_investigation`.
 10. Robustness: `05_evaluation/13` to `16` (13 and 16 run notebook 12 first, so keep them in the same folder).
 11. Optional: `07_models/03_gnn_feasibility` (GNN experiments, validation only).
+12. Detector v1: `03_gold/05_transaction_habit_features`, then `07_models/05_lgbm_v1`. The steps above
+    still use v0; see `docs/detector_v1.md` before switching them.
+13. Final test of v1 (decision 11; already run, not to be repeated): `07_models/06_score_test_v1`.
 
 `08_investigation/00_build_cases` uses the latest run of each detector; after step 9 adds a newer model run,
 re-running it changes the validation cases. Test notebooks keep their own copies of shared logic on purpose, so a
