@@ -12,6 +12,8 @@ from the notebooks in `notebooks/05_evaluation`.
 | Do graph features beat rules? | Yes: 86.0% vs 30.7% precision, 46.0% vs 1.8% recall (test). |
 | Does a GNN do better? | No: 0.556 PR-AUC point-in-time vs 0.588 for LightGBM (validation); not adopted. |
 | Does acting fast matter? | Yes: money still to come falls with every delay. |
+| How early are schemes caught? | The model in real time catches 75% of schemes, at least half of them at the scheme's first transaction; daily alerts add about 13 hours; the rules catch 26%, about 3 days late. |
+| How much does hindsight inflate results? | Little for detector scores (+0.020 PR-AUC, not in every seed); more for the investigation layer (stoppable money overstated by 89%, consolidation by 18 points, and the queue's model-score advantage disappears). |
 | Do scheme cases reduce duplicate work? | Yes: 52% fewer investigations of the same schemes (test, point-in-time). |
 | Does ordering the queue by model score help? | No: point-in-time, no order beats random. |
 | Can past cases identify the pattern from an alert? | Barely: 10.8% from alert evidence vs 82.9% from the complete scheme. |
@@ -84,6 +86,39 @@ from the notebooks in `notebooks/05_evaluation`.
 - Numeric shape statistics retrieve the right pattern far better than text embeddings of the scheme (82.9% vs 23.7%
   top 1, complete schemes).
 - Cycle finding (`find_cycles`): recovers the accounts of 37 of 44 cycle attempts (84%); rules cover 0% of cycles.
+
+## Time to detection (test, main period; 95% intervals over schemes)
+
+88 schemes whose first transaction is in the main test period. A scheme never detected counts as all its money moved.
+
+| Detector | Detected | Within 24 h | Median hours (detected) | Money moved before detection, pooled |
+| --- | --- | --- | --- | --- |
+| Model, real time (score >= 0.5694) | 75.0% [65.9, 84.1] | 67.0% [58.0, 77.3] | 0.0 | 19.2% [6.3, 43.4] |
+| Model, daily alert | 75.0% [65.9, 84.1] | 61.4% [51.1, 71.6] | 12.8 | 27.6% [12.8, 57.2] |
+| Rules, daily alert | 26.1% [17.0, 35.2] | 4.5% [1.1, 9.1] | 77.5 | 81.0% [38.2, 99.3] |
+
+- At least half of the schemes the model detects are flagged at the scheme's first transaction (median 0 hours).
+- Real time vs daily alerts: 19.2% vs 27.6% of money moved before detection (point estimates; the intervals overlap).
+
+## Hindsight audit
+
+How much each result changes when future information is available, against the point-in-time version.
+
+| Component | With future information | Point-in-time | Effect |
+| --- | --- | --- | --- |
+| LightGBM features (validation PR-AUC, mean of 4 seeds) | 0.615 | 0.595 | +0.020 (3 of 4 seeds higher) |
+| GNN (validation PR-AUC) | 0.610 | 0.556 | +0.054 |
+| Scheme consolidation (test, main) | -70.2% | -52.0% | Overstated by 18 points |
+| Stoppable money (test, main ceiling) | 1.47 billion USD | 0.78 billion USD | Overstated by 89% |
+| Queue: model score minus first come (test, 20 per day) | +20.8 points | +0.0 points | Advantage disappears |
+| Retrieval, pattern ranked first (validation) | 82.9% (complete scheme) | 10.8% (alert evidence) | Near chance |
+
+- Future-data features: the same 18 graph features with windows looking backwards and forwards, and pair features
+  over the whole period (`07_models/04_pattern_features`); same rows and settings, seeds 42 and 1-3.
+- Hindsight matters little for detector scores built on backward-looking features, but changes several conclusions
+  of the investigation layer. Two rows mix hindsight with other effects: the retrospective queue also broke ties
+  among saturated scores by ID, and alert evidence is incomplete partly because it covers only the alerted account.
+  The GNN (one seed) and LightGBM (four seeds) rows should not be compared with each other.
 
 ## Copilot (24 development cases, not held out; 95% intervals over cases)
 
