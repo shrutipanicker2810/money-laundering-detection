@@ -43,6 +43,35 @@ from the notebooks in `notebooks/05_evaluation`.
   four seeds, by +0.009 to +0.027 (mean 0.595 -> 0.611); cycle recall 63% -> 82% in one run. Not yet tested on
   held-out data.
 
+## Detector v1
+
+v1 is LightGBM with stronger regularisation, plus the pattern features and 10 payment-habit features (decision 10). It was
+scored once on test (decision 11) and beat v0. Every other result in this file uses v0. Details: `docs/detector_v1.md`.
+
+| Test, main period (Sep 8-10) | v0 rebuilt | v1 | v1 minus v0 |
+| --- | --- | --- | --- |
+| Transaction PR-AUC (primary) | 0.507 [0.434, 0.574] | 0.608 [0.534, 0.680] | **+0.101 [0.081, 0.127]** |
+| Account-day precision | 78.4% [76.1, 80.5] | 95.6% [94.4, 96.6] | +17.2 points [14.9, 19.4] |
+| Account-day recall | 47.5% [45.3, 49.7] | 50.2% [48.0, 52.4] | +2.7 points [1.6, 3.9] |
+| Account-days alerted | 1,430 | 1,240 | |
+
+- v0 was rebuilt in the same notebook so both score the same rows; its frozen results are in the table under "Detection (test)".
+  Against the frozen v0 (86.0% precision, 0.522 PR-AUC) the gains are smaller: about 10 points and 0.09.
+- Main-period recall is higher on all eight named patterns. Laundering outside them (40% of the total) is still missed: 0.4% and
+  0.7% recall.
+
+**Validation**
+
+| Validation, Databricks run | v0 | v1 |
+| --- | --- | --- |
+| Transaction PR-AUC | 0.592 | 0.665 |
+| Account-day precision / recall | 83.6% / 51.6% | 95.2% / 53.7% |
+
+- On a second period inside the train split, PR-AUC rose from 0.555 to 0.632.
+- XGBoost tied LightGBM; CatBoost, forests, a neural network and logistic regression scored lower.
+- Validation recall rose on seven of the eight named patterns and was level on bipartite. Laundering outside them (36% of the total) is
+  still missed: 0.5% recall for both.
+
 ## Investigation layer (test, main period; 95% intervals over schemes)
 
 **Money still to come**

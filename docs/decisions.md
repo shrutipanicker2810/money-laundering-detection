@@ -137,3 +137,43 @@ matched by later alerts. Model scores also saturate, so ordering by score alone 
 - Run once; results are reported as they come. The retrospective test results stay recorded as an upper bound.
 
 **Note.** The frozen model's alerts run is 46265309; its transaction scores are stored under run 1a11770e.
+
+## Decision 10: detector v1 adopted (2026-12-25)
+
+**Decision.** LightGBM v1 replaces v0 as the detector to build on: stronger regularisation (`reg_lambda=10` and related
+settings, 500 fixed trees), the three pattern features, and ten payment-habit features.
+
+**Why.** On validation, PR-AUC rose from 0.592 to 0.665 and account-day precision / recall from 83.6% / 51.6% to 95.2% / 53.7%.
+The gain repeated on a second period inside the train split (0.555 to 0.632). Other model types did not beat LightGBM.
+
+**What stays the same.**
+- v0 remains the frozen model of decisions 7 and 9, and all recorded test results are v0's.
+- v1 is scored on test only once, under decision 11.
+- v1 scores go to their own table, `aml_ml.transaction_scores_v1`. Cases, scheme cases, the queue and the copilot stay on v0
+  until the steps in `docs/detector_v1.md` are done, including choosing the 0.3 link threshold again.
+
+**Reversible** by not publishing v1 alerts; no existing table or notebook was changed.
+
+## Decision 11: final test protocol for detector v1 (written 2026-12-25, before any v1 test result)
+
+Everything below is fixed before v1 is scored on the test period and is not changed afterwards.
+
+- **Model.** v1 exactly as in `07_models/05_lgbm_v1`: 44 features, fixed settings, 500 trees, seed 42, trained on the train split
+  from Sep 4 only. Alert threshold 0.3618, from the Databricks validation run of 2026-12-25. No retraining or re-tuning
+  on validation or test data.
+- **Comparison.** v0 rebuilt in the same notebook with the `01_lgbm` settings (early stopping and best-F1 threshold on validation),
+  so both models score the same rows. It is not the frozen v0 run, whose recorded test results (decision 7) are shown as a reference.
+- **Periods.** As in decision 7. Transactions: after 2022-09-08 16:12. Account-days: from Sep 8. Main period (to Sep 10) and tail
+  (from Sep 11) are reported separately, and Sep 9-10 alone, which shares no day with validation.
+- **Primary comparison.** Transaction PR-AUC, v1 minus rebuilt v0, main period, with a 95% interval from 500 resamples of sender
+  accounts. v1 counts as better on test only if the whole interval is above zero.
+- **Also reported.** Account-day precision and recall with paired 95% intervals from 1,000 resamples of accounts; transaction
+  precision and recall; recall by laundering pattern.
+- **Run once** (`07_models/06_score_test_v1`). The result is recorded whether it is favourable or not.
+- **If v1 is not better,** its adoption (decision 10) is reconsidered. v1 is not adjusted and scored on test again.
+
+**Outcome (added after the run, 2026-12-25).** PR-AUC +0.101 [0.081, 0.127] on the main period, so v1 is better on test and its adoption
+stands. A first attempt failed on the save step before any score was saved or label read; only that line was changed.
+
+**Known limitation.** v0's test results were known when v1 was built. v1 was chosen on validation only, and its experiments
+never loaded the test period, but the test period is not completely unseen by the project.
