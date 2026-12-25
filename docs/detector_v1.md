@@ -233,8 +233,11 @@ Paired differences, with 95% intervals from resampling sender accounts:
 v1 test result (decision 11).
 
 1. Run it with `RUN_TEST = False`. It checks that the rebuilt v1 matches the stored run of `05_lgbm_v1` and reads no test row.
-2. If the check passes, set `RUN_TEST = True` and run all cells once. It writes `aml_ml.transaction_scores_v1_test` and refuses to
-   score the test period again while that table exists.
+2. If the check passes, set `RUN_TEST = True` and run all cells once. It saves the scores in `aml_ml.transaction_scores_v1_test`.
+3. While that table exists, every later run reuses the saved scores and shows the same results, whatever `RUN_TEST` says. The test
+   period is not scored a second time.
+
+The results are also stored in `aml_eval.detector_v1_test_results`, one row per measure and period.
 
 The first attempt (2026-12-25) stopped with an error on the save step, before any test score was saved or test label read. Only
 that line was changed.
