@@ -11,8 +11,9 @@ from the notebooks in `notebooks/05_evaluation`.
 | --- | --- |
 | Do graph features beat rules? | Yes: 86.0% vs 30.7% precision, 46.0% vs 1.8% recall (test). |
 | Does a GNN do better? | No: 0.556 PR-AUC point-in-time vs 0.588 for LightGBM (validation); not adopted. |
+| Does detector v1 improve on v0? | Yes: against the frozen v0 on test, PR-AUC +0.087 [0.066, 0.108], account-day precision +9.6 points [7.6, 11.6] and recall +4.2 [3.1, 5.3], with slightly fewer alerts. v1 is Shruti Panicker's detector (decision 10). |
 | Does acting fast matter? | Yes: money still to come falls with every delay. |
-| How early are schemes caught? | The model in real time catches 75% of schemes, at least half of them at the scheme's first transaction; daily alerts add about 13 hours; the rules catch 26%, about 3 days late. |
+| How early are schemes caught? | The frozen v0 in real time catches 75% of schemes, at least half of them at the scheme's first transaction; v1 catches 98.9%, but the 21 extra schemes hold 0.1% of the money, so money moved before detection is unchanged (19.2%). Daily alerts add about 13 hours; the rules catch 26%, about 3 days late. |
 | How much does hindsight inflate results? | Little for detector scores (+0.020 PR-AUC, not in every seed); more for the investigation layer (stoppable money overstated by 89%, consolidation by 18 points, and the queue's model-score advantage disappears). |
 | Do scheme cases reduce duplicate work? | Yes: 52% fewer investigations of the same schemes (test, point-in-time). |
 | Does ordering the queue by model score help? | No: point-in-time, no order beats random. |
@@ -59,6 +60,27 @@ scored once on test (decision 11) and beat v0. Every other result in this file u
   Against the frozen v0 (86.0% precision, 0.522 PR-AUC) the gains are smaller: about 10 points and 0.09.
 - Main-period recall is higher on all eight named patterns. Laundering outside them (40% of the total) is still missed: 0.4% and
   0.7% recall.
+
+**Against the frozen v0** (`05_evaluation/13_test_confidence_intervals`, cell 7; paired, resampling sender accounts for
+transactions and accounts for account-days)
+
+| Test, main period | Frozen v0 | v1 | v1 minus frozen v0 |
+| --- | --- | --- | --- |
+| Transaction PR-AUC | 0.522 [0.446, 0.588] | 0.608 [0.532, 0.676] | +0.087 [0.066, 0.108] |
+| Transaction precision / recall | 87.2% / 46.4% | 95.8% / 52.1% | +8.6 [5.9, 11.4] / +5.7 [3.7, 7.9] points |
+| Transaction F1 | 60.5% | 67.5% | +6.9 points [4.9, 9.0] |
+| Account-day precision | 86.0% | 95.6% | +9.6 points [7.6, 11.6] |
+| Account-day recall | 46.0% | 50.2% | +4.2 points [3.1, 5.3] |
+| Account-day alerts | 1,263 | 1,240 | |
+
+- Against the frozen v0, v1's gain is smaller than against the rebuilt v0 (+0.101 PR-AUC, +17.2 points of precision),
+  mainly because the rebuilt v0 is weaker and uses a lower threshold.
+- Resampling sender accounts gives wider intervals than resampling transactions (frozen v0 PR-AUC [0.446, 0.588]
+  here, [0.494, 0.551] in "Detection (test)"), because laundering transactions of one account are linked.
+- Reproduction: `03_gold/05`, `07_models/05_lgbm_v1` and `06_score_test_v1` were rerun unchanged in a second Databricks
+  workspace and reproduced every validation and test number exactly (validation PR-AUC 0.6654; test primary
+  comparison +0.1014 [0.081, 0.127]). The rerun scored the test period a second time, with no change of model or
+  setting.
 
 **Validation**
 
@@ -125,9 +147,15 @@ scored once on test (decision 11) and beat v0. Every other result in this file u
 | Model, real time (score >= 0.5694) | 75.0% [65.9, 84.1] | 67.0% [58.0, 77.3] | 0.0 | 19.2% [6.3, 43.4] |
 | Model, daily alert | 75.0% [65.9, 84.1] | 61.4% [51.1, 71.6] | 12.8 | 27.6% [12.8, 57.2] |
 | Rules, daily alert | 26.1% [17.0, 35.2] | 4.5% [1.1, 9.1] | 77.5 | 81.0% [38.2, 99.3] |
+| v1, real time (score >= 0.3618) | 98.9% [96.6, 100] | 93.2% [87.5, 97.7] | 0.0 | 19.2% [6.2, 43.4] |
 
 - At least half of the schemes the model detects are flagged at the scheme's first transaction (median 0 hours).
 - Real time vs daily alerts: 19.2% vs 27.6% of money moved before detection (point estimates; the intervals overlap).
+- v1 detects 23.9 points more schemes than the frozen v0 [14.8, 33.0]: 21 more schemes, holding 0.10% of the schemes'
+  money, so money moved before detection is unchanged. The large schemes were already caught at their first
+  transaction; the money still counted as moved left at or before that transaction.
+- v1 rows use its test scores from `07_models/06_score_test_v1`; daily-batch times for v1 are derived from its scores
+  (`05_evaluation/17_time_to_detection`, last cell).
 
 ## Hindsight audit
 
