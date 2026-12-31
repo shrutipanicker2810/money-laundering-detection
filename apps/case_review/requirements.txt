@@ -1,0 +1,5 @@
+streamlit>=1.51
+databricks-sql-connector
+databricks-sdk
+pandas
+pyarrow

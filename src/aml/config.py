@@ -1,6 +1,11 @@
 from dataclasses import dataclass
 
 
+# The dataset every notebook works on: "HI-Small" or "HI-Medium". Each has its own files and tables.
+# After changing it, restart the Python session of every open notebook.
+DATASET = "HI-Medium"
+
+
 @dataclass(frozen=True)
 class ProjectConfig:
     catalog: str = "workspace"
@@ -18,6 +23,9 @@ class ProjectConfig:
 
     # IBM dataset variant (HI-Small, HI-Medium, HI-Large, LI-Small, ...)
     ibm_variant: str = "HI-Small"
+
+    # Ending of the schema names of this dataset, e.g. aml_gold_medium
+    schema_suffix: str = ""
 
     @property
     def schemas(self) -> list[str]:
@@ -56,7 +64,7 @@ class ProjectConfig:
 
 @dataclass(frozen=True)
 class SplitConfig:
-    # 60/20/20 split of the transactions sorted by timestamp (HI-Small only)
+    # 60/20/20 split of the transactions sorted by timestamp. The defaults are for HI-Small
     train_end: str = "2022-09-06 13:36:00"
     val_end: str = "2022-09-08 16:12:00"
 
@@ -66,6 +74,34 @@ class SplitConfig:
     # First full day in the test split, for daily alert budgets
     test_full_days_start: str = "2022-09-09 00:00:00"
 
+    # First day used to train detector v1; the days before it are the warm-up of the 7-day features
+    eval_from: str = "2022-09-04"
 
-CONFIG = ProjectConfig()
-SPLIT = SplitConfig()
+
+CONFIGS = {
+    "HI-Small": ProjectConfig(),
+    # The raw files share the landing folder; every table is in a schema of its own
+    "HI-Medium": ProjectConfig(
+        ibm_variant="HI-Medium",
+        schema_suffix="_medium",
+        bronze_schema="aml_bronze_medium",
+        silver_schema="aml_silver_medium",
+        gold_schema="aml_gold_medium",
+        ml_schema="aml_ml_medium",
+        eval_schema="aml_eval_medium",
+    ),
+}
+SPLITS = {
+    "HI-Small": SplitConfig(),
+    "HI-Medium": SplitConfig(
+        train_end="2022-09-09 20:43:00",
+        # Replace with the val_end that 02_silver/03_link_ibm_patterns prints; until then that notebook stops there
+        val_end="2022-09-14 05:46:00",
+        # Normal activity stops after 2022-09-16
+        main_period_end="2022-09-17 00:00:00",
+        test_full_days_start="2022-09-15 00:00:00",
+    ),
+}
+
+CONFIG = CONFIGS[DATASET]
+SPLIT = SPLITS[DATASET]
