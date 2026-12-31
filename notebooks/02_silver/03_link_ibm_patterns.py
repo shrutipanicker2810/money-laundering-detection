@@ -9,6 +9,10 @@
 
 # COMMAND ----------
 
+dbutils.library.restartPython()
+
+# COMMAND ----------
+
 import os, sys
 
 # Add the repo's src folder to the path so the aml package can be imported
